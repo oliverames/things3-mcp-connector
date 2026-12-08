@@ -8,12 +8,10 @@
 <style>
   :root {
     color-scheme: light dark;
-    /* Palette. Text and hairlines follow the host's style variables when it sends them. */
     --t-text: var(--color-text-primary, light-dark(#1d1d1f, #f5f5f7));
     --t-text-2: var(--color-text-secondary, light-dark(#48484a, #c7c7cc));
     --t-text-3: var(--color-text-tertiary, light-dark(#8a8a8e, #98989d));
     --t-line: var(--color-border-tertiary, light-dark(rgba(0, 0, 0, .09), rgba(255, 255, 255, .12)));
-        /* Colors read from Things 3's own artwork: Completed checkbox #0062c1 / #4d94f7, Today #ffd400, deadline red #fa1955. */
     --t-blue: light-dark(#0062c1, #65abff);
     --t-blue-fill: light-dark(#0062c1, #4d94f7);
     --t-red: light-dark(#ef1750, #ff5a82);
@@ -30,18 +28,15 @@
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  /* Outside a host (previews, tests) there is no chat surface behind the view, so paint a canvas. */
   body.standalone { background: var(--t-canvas); }
   #root { padding: 8px 16px 16px; container-type: inline-size; }
   button { font: inherit; color: inherit; }
   svg { display: block; flex: none; }
-  /* Glyphs that come in light and dark artwork: .gl shows in light, .gd in dark. */
   .gd { display: none; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .gl { display: none; } :root:not([data-theme="light"]) .gd { display: block; } }
   :root[data-theme="dark"] .gl { display: none; }
   :root[data-theme="dark"] .gd { display: block; }
 
-  /* ---- header ---- */
   .head { display: flex; align-items: center; gap: 10px; padding: 10px 0 14px; }
   .head h1 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
   .head .count { color: var(--t-text-3); font-size: 14px; font-weight: 500; margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -51,13 +46,11 @@
   .iconbtn:focus-visible, .more:focus-visible, .box:focus-visible { outline: 2px solid var(--t-blue-fill); outline-offset: 2px; }
   .notes-head { color: var(--t-text-2); font-size: 14px; margin: -6px 0 12px; white-space: pre-line; }
 
-  /* ---- section headings ---- */
   .sec { margin: 18px 0 2px; padding-bottom: 6px; display: flex; align-items: center; gap: 8px; border-bottom: .5px solid var(--t-line); font-size: 15px; font-weight: 700; }
   .sec.first { margin-top: 2px; }
   .sec.blue { color: var(--t-blue); border-bottom-color: color-mix(in srgb, var(--t-blue) 35%, transparent); }
   .sec .n { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--t-text-3); }
 
-  /* ---- rows ---- */
   ul { list-style: none; margin: 0; padding: 0; }
   .row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 8px; align-items: start; padding: 9px 0; border-bottom: .5px solid var(--t-line); transition: opacity .35s ease; }
   .row:last-child { border-bottom: 0; }
@@ -65,7 +58,7 @@
   .row.done .title { text-decoration: line-through; text-decoration-color: var(--t-text-3); color: var(--t-text-3); }
 
   .box { position: relative; width: 28px; height: 28px; margin: -4px 0 -4px -7px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; border-radius: 8px; -webkit-tap-highlight-color: transparent; }
-  .box::before { content: ""; position: absolute; inset: -8px -6px; } /* 44pt touch target */
+  .box::before { content: ""; position: absolute; inset: -8px -6px; }
   .box .ck { grid-area: 1 / 1; display: grid; }
   .box .ck > svg { grid-area: 1 / 1; }
   .box .on { opacity: 0; transform: scale(.55); transition: opacity .16s ease, transform .22s cubic-bezier(.3, 1.6, .5, 1); }
@@ -95,7 +88,6 @@
   .dl { color: var(--t-text-3); font-weight: 500; }
   .dl.hot { color: var(--t-red); }
 
-  /* ---- footers, states ---- */
   .more { display: block; width: 100%; margin-top: 8px; padding: 10px; border: 0; border-radius: 8px; background: var(--t-chip); color: var(--t-blue); font-weight: 600; cursor: pointer; }
   .foot { margin-top: 10px; font-size: 12px; color: var(--t-text-3); text-align: center; }
   .empty { padding: 28px 0 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--t-text-3); font-size: 15px; }
@@ -137,14 +129,13 @@ const app = new App(
   { availableDisplayModes: ["inline", "fullscreen"] }
 );
 
-let data = null;          // the structuredContent the tool returned
-let expanded = false;     // inline view shows INLINE_ROWS until the user asks for more
+let data = null;
+let expanded = false;
 let displayMode = "inline";
-const pending = new Set(); // ids whose completion call is in flight
-const done = new Set();    // ids completed from this view
-const failed = new Map();  // id -> message shown under a row after a rollback
+const pending = new Set();
+const done = new Set();
+const failed = new Map();
 
-// ---------- helpers ----------
 function el(tag, props, ...kids) {
   const n = document.createElement(tag);
   if (props) for (const [k, v] of Object.entries(props)) {
@@ -160,10 +151,9 @@ function svg(w, h, vb, inner) {
   const s = document.createElementNS(SVG, "svg");
   s.setAttribute("width", w); s.setAttribute("height", h); s.setAttribute("viewBox", vb);
   s.setAttribute("aria-hidden", "true");
-  s.innerHTML = inner; // static markup defined in this file only, never data
+  s.innerHTML = inner;
   return s;
 }
-// Glyphs are original artwork (scripts/make-glyphs.mjs), inlined once as <symbol>s.
 function glyph(name, size, cls) {
   const s = document.createElementNS(SVG, "svg");
   s.setAttribute("width", size); s.setAttribute("height", size);
@@ -174,7 +164,6 @@ function glyph(name, size, cls) {
   s.append(u);
   return s;
 }
-// Artwork that ships in light and dark versions.
 function pair(name, size) {
   const f = document.createDocumentFragment();
   f.append(glyph(name, size, "gl"), glyph(`${name}-Dark`, size, "gd"));
@@ -191,11 +180,9 @@ const ICONS = {
   flag: (s, hot) => glyph(hot ? "Task-DeadlineOverdue-Template" : "Task-Deadline-Template", s),
   checklist: (s) => glyph("Task-Checklist-Template", s),
   repeat: (s) => glyph("Task-Repeat-Template", s),
-  // The host-level full-screen toggle.
   expand: (s) => svg(s, s, "0 0 24 24", '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
   collapse: (s) => svg(s, s, "0 0 24 24", '<path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
 };
-// Project pie: a 11x11 sprite of 121 fills, empty to full, row by row.
 function pie(size, done, total) {
   const i = total ? Math.round(Math.min(1, done / total) * 120) : 0;
   const s = document.createElementNS(SVG, "svg");
@@ -204,12 +191,11 @@ function pie(size, done, total) {
   s.setAttribute("aria-hidden", "true");
   const u = document.createElementNS(SVG, "use");
   u.setAttribute("href", "#gl-Project-Pies-400");
-  u.setAttribute("width", "352"); u.setAttribute("height", "352"); // the whole sprite at 1:1; the viewBox picks one cell
+  u.setAttribute("width", "352"); u.setAttribute("height", "352");
   s.append(u);
   return s;
 }
 
-// ---------- dates ----------
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ymd = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
@@ -242,12 +228,10 @@ function deadlineLabel(s, today) {
   return shortDate(s, today);
 }
 
-// ---------- completion ----------
 async function complete(item, box, row) {
   if (pending.has(item.id) || done.has(item.id)) return;
   pending.add(item.id);
   failed.delete(item.id);
-  // Optimistic: show it ticked and dimmed right away.
   box.setAttribute("aria-checked", "true");
   row.classList.add("done");
   row.querySelector(".err")?.remove();
@@ -259,7 +243,6 @@ async function complete(item, box, row) {
     box.setAttribute("aria-label", `Completed: ${item.title}`);
     updateCount();
   } catch (e) {
-    // Roll back: untick, shake, and say why.
     box.setAttribute("aria-checked", "false");
     row.classList.remove("done");
     row.classList.add("shake");
@@ -272,7 +255,6 @@ async function complete(item, box, row) {
   }
 }
 
-// ---------- rendering ----------
 function renderRow(item, today, opts = {}) {
   const isDone = item.status === "completed" || done.has(item.id);
   const locked = item.status !== "open";
@@ -282,7 +264,6 @@ function renderRow(item, today, opts = {}) {
     "aria-label": `${isDone ? "Completed" : "Complete"}: ${item.title}`,
     disabled: locked || isDone || pending.has(item.id),
   },
-    // Things' own checkbox: the faint outline, with the blue ticked box fading and springing in over it.
     el("span", { class: "ck off" }, pair("Checkbox-Regular", 28)),
     el("span", { class: "ck on" }, pair("Checkbox-Completed", 28)));
   const row = el("li", { class: "row" + (isDone ? " done" : "") });
@@ -314,7 +295,6 @@ function section(title, count, { icon, blue, first } = {}) {
   return el("div", { class: "sec" + (blue ? " blue" : "") + (first ? " first" : "") }, icon || null, el("span", null, title), count != null ? el("span", { class: "n" }, count) : null);
 }
 
-// Turn the payload into ordered groups: [{ title, icon, blue, items }]
 function groupsFor(d) {
   const items = d.items || [];
   switch (d.view) {
@@ -401,7 +381,6 @@ function render() {
   if (data.truncated) root.append(el("div", { class: "foot" }, `Showing the first ${total} of ${data.totalCount}. Ask Claude to narrow the list.`));
 }
 
-// ---------- host wiring ----------
 function applyHost(ctx) {
   if (!ctx) return;
   if (ctx.theme) applyDocumentTheme(ctx.theme);

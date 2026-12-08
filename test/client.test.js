@@ -21,7 +21,6 @@ import {
 
 function fakeCloud({ head = 10 } = {}) {
   const calls = [];
-  // A server at head N serves N history items; filler tags keep the pull consistent with the head.
   const filler = Array.from({ length: head }, () => ({ [generateUUID()]: { t: 0, e: "Tag4", p: { tt: "filler", ix: 0 } } }));
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method, headers: init.headers, body: init.body });
@@ -61,14 +60,13 @@ test("repeated reads reuse the cache instead of hitting Things Cloud", async () 
 });
 
 test("dates are midnight-UTC timestamps and Today uses the configured time zone", () => {
-  // 02:30 UTC on Nov 8 is still the evening of Nov 7 in New York.
   const lateUtc = new Date("2026-11-08T02:30:00Z");
   assert.equal(localDate("America/New_York", lateUtc), "2026-11-07");
   assert.equal(localDate("UTC", lateUtc), "2026-11-08");
 
   const sched = schedulingFields("2030-01-02", "America/New_York");
   assert.equal(sched.sr, Date.UTC(2030, 0, 2) / 1000);
-  assert.equal(sched.st, 2); // future date = Upcoming
+  assert.equal(sched.st, 2);
 });
 
 test("task payloads use short keys and tag ids", () => {
@@ -95,7 +93,6 @@ test("the decoder reads versioned entities, short keys, and note patches", () =>
 });
 
 test("a capped history page does not skip the items after it", async () => {
-  // The server reports its head (5) as current-item-index but returns only 3 items per page.
   const all = [1, 2, 3, 4, 5].map((n) => ({ [`T${n}`]: { t: 0, e: "Task6", p: { tt: `task ${n}`, tp: 0, ss: 0, st: 1, tr: false } } }));
   const fetchImpl = async (url) => {
     const json = (data) => new Response(JSON.stringify(data), { status: 200 });
@@ -239,7 +236,6 @@ test("an update on an id that doesn't exist", async () => {
     }
   );
 
-  // Verify no commit was made and no item was created
   assert.ok(!calls.some((c) => c.url.includes("/commit")));
 });
 
@@ -351,7 +347,7 @@ test("importJson creates project with completed and completion-date, and to-do w
   const todoChange = changes.find((c) => c.p.tp === 0);
   assert.equal(todoChange.p.tt, "Area To-Do");
   assert.deepEqual(todoChange.p.ar, [areaId]);
-  assert.equal(todoChange.p.st, 1); // anytime, NOT inbox (0)
+  assert.equal(todoChange.p.st, 1);
 });
 
 test("schedulingFields supports tomorrow and batchUpdateTodos can set dates", async () => {
@@ -443,7 +439,7 @@ test("getProjectStats calculates summary metrics and progress accurately", () =>
         tp: 1,
         ss: 0,
         ar: ["area-1"],
-        dd: Date.UTC(2020, 0, 1) / 1000, // overdue deadline in past
+        dd: Date.UTC(2020, 0, 1) / 1000,
         tr: false,
       },
     },
@@ -555,11 +551,9 @@ test("setChecklist replaces checklist items atomically", async () => {
   assert.equal(result.count, 2);
   const commit = calls.find((c) => c.url.includes("/commit"));
   const changes = JSON.parse(commit.body);
-  // Contains deletion of old checklist item
   assert.ok(changes[existingChecklistId]);
-  assert.equal(changes[existingChecklistId].t, 2); // type 2 = delete
+  assert.equal(changes[existingChecklistId].t, 2);
 
-  // Contains 2 newly created checklist items
   const createdKeys = Object.keys(changes).filter((id) => id !== existingChecklistId);
   assert.equal(createdKeys.length, 2);
   const item1 = changes[createdKeys[0]];
@@ -596,20 +590,17 @@ test("updateTag, deleteTag, and deleteArea commit proper wire changes", async ()
 
   const client = new ThingsCloudClient({ email: "a@b.c", password: "pw", historyKey: "KEY", fetchImpl });
 
-  // Update Tag
   await client.updateTag(tagId, { title: "New Tag Title", shortcut: "k" });
   const tagCommit = calls[calls.length - 1];
   const tagChange = Object.values(JSON.parse(tagCommit.body))[0];
   assert.equal(tagChange.p.tt, "New Tag Title");
   assert.equal(tagChange.p.sh, "k");
 
-  // Delete Tag
   await client.deleteTag(tagId);
   const delTagCommit = calls[calls.length - 1];
   const delTagChange = Object.values(JSON.parse(delTagCommit.body))[0];
   assert.equal(delTagChange.t, 2);
 
-  // Delete Area (unassigning contents)
   await client.deleteArea(areaId, { deleteContents: false });
   const delAreaCommit = calls[calls.length - 1];
   const delAreaChanges = JSON.parse(delAreaCommit.body);
@@ -619,15 +610,13 @@ test("updateTag, deleteTag, and deleteArea commit proper wire changes", async ()
   assert.equal(delAreaChanges[areaId].t, 2);
 });
 
-// Regression for 2026-11-09: Things 3.24 decodes every id into 16 bytes and crashes the Mac app's
-// sync on anything larger. The two bad ids below are real ones the old generator wrote.
 test("ids are 16-byte base58 and ids Things cannot decode are rejected", () => {
   for (let i = 0; i < 5000; i++) assert.ok(isThingsId(generateUUID()));
 
-  assert.ok(isThingsId("StNiG2avHMHrcvDVCZHHh5")); // native, 22 characters
-  assert.ok(isThingsId("FAGR63ag8YZfXwXJx6E95")); // native, 21 characters
-  assert.ok(!isThingsId("fq2hP6DE61h8fAqsQsHsEB")); // 129-bit value
-  assert.ok(!isThingsId("1HP7bZKWw9EJc6jZzUkCdT")); // leading "1" is a zero byte: 17 bytes
+  assert.ok(isThingsId("StNiG2avHMHrcvDVCZHHh5"));
+  assert.ok(isThingsId("FAGR63ag8YZfXwXJx6E95"));
+  assert.ok(!isThingsId("fq2hP6DE61h8fAqsQsHsEB"));
+  assert.ok(!isThingsId("1HP7bZKWw9EJc6jZzUkCdT"));
   assert.ok(!isThingsId("54ac9b6c-49ce-4f21-9079-74c1324f6a2a"));
   assert.ok(!isThingsId("0OIl0OIl0OIl0OIl0OIl0O"));
   assert.ok(!isThingsId(""));
@@ -645,7 +634,6 @@ test("a commit with a bad id, reference, or date is refused before it reaches Th
   assert.throws(() => parseIsoDate(1794089397169), /not milliseconds/);
   assert.equal(parseIsoDate("2026-11-09T16:00:00Z"), 1794240000);
 
-  // An id on an import_json create (a forgotten "operation": "update") is refused, not written.
   const { calls, fetchImpl } = fakeCloud();
   const client = new ThingsCloudClient({ email: "a@b.c", password: "pw", historyKey: "KEY", fetchImpl });
   for (const id of ["54ac9b6c-49ce-4f21-9079-74c1324f6a2a", generateUUID()]) {
@@ -658,10 +646,6 @@ test("a commit with a bad id, reference, or date is refused before it reaches Th
   assert.ok(!calls.some((c) => c.url.includes("/commit")));
 });
 
-// --- repeat rule builder ----------------------------------------------------------------------------
-
-// Every rule sampled in things-reminders-sync docs/RECURRENCE.md, as the JSON Things 3.24.2 wrote
-// for a start of Monday 2026-11-09 (1794182400). The builder must produce each one key for key.
 const SAMPLED_RULES = [
   ["every day", { frequency: "daily" }, '{"fu":16,"fa":1,"of":[{"dy":0}],"tp":0,"ia":1794182400,"sr":1794182400,"rc":0,"ts":0,"rrv":4,"ed":64092211200}'],
   ["every 3 days", { frequency: "daily", interval: 3 }, '{"fu":16,"fa":3,"of":[{"dy":0}],"tp":0,"ia":1794182400,"sr":1794182400,"rc":0,"ts":0,"rrv":4,"ed":64092211200}'],
@@ -750,7 +734,6 @@ test("buildRepeatingTaskCreate writes the template fields of the Things app", ()
     { st: 2, sb: 0, sr: null, tir: 1794182400, icsd: 1794182400, ato: null, dd: null, icc: 0, ss: 0, sp: null, tr: false, tp: 0, rt: [], rp: null, acrd: null }
   );
   assert.equal(JSON.stringify(p.rr), '{"fu":256,"fa":1,"of":[{"wd":1},{"wd":4}],"tp":0,"ia":1794182400,"sr":1794182400,"rc":0,"ts":0,"rrv":4,"ed":64092211200}');
-  // Everything but the first day and the rule is what an ordinary Someday create writes.
   assert.deepEqual({ ...p, tir: null, icsd: null, rr: null, xx: null }, { ...plain.p, xx: null });
   assert.doesNotThrow(() => validateChangeMap({ [generateUUID()]: { t, e, p } }));
 });

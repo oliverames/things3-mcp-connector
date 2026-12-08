@@ -1,9 +1,3 @@
-// Things Cloud client and in-memory database.
-//
-// Wire format verified against Things 3.21 (Syncrony.framework decompilation) and a live
-// history (schema 301): entities are versioned (Task6, Area3, Tag4, ChecklistItem3), property
-// keys are short ("tt", "ss", "st", ...), calendar dates are unix timestamps at midnight UTC,
-// relations are arrays of UUIDs, and a commit is a single POST whose body maps UUID -> change.
 
 const THINGS_CLOUD_BASE = "https://cloud.culturedcode.com";
 const SCHEMA_VERSION = 301;
@@ -18,13 +12,8 @@ const ENTITY = {
   checklist: "ChecklistItem3",
 };
 
-// A cached database is trusted this long before asking Things Cloud for its head index again.
 const CACHE_TTL_MS = 15000;
 const DEFAULT_TIME_ZONE = "America/New_York";
-
-// ---------------------------------------------------------------------------
-// Dates, times, ids, checksums
-// ---------------------------------------------------------------------------
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -32,7 +21,6 @@ export function isDateString(value) {
   return typeof value === "string" && DATE_RE.test(value);
 }
 
-// "YYYY-MM-DD" -> unix seconds at midnight UTC (the form Things stores for sr, tir, dd).
 export function dateToTimestamp(dateStr) {
   if (!dateStr) return null;
   const m = String(dateStr).match(DATE_RE);
@@ -45,7 +33,6 @@ export function dateToTimestamp(dateStr) {
   return ts;
 }
 
-// ISO 8601 string, Date, or unix timestamp -> unix seconds.
 export function parseIsoDate(value) {
   if (value === null || value === undefined || value === "") return null;
   let seconds;
@@ -67,7 +54,6 @@ export function timestampToDate(ts) {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
-// An IANA time zone name ("Europe/Paris") as the runtime knows it, or an error that says what to send.
 export function assertTimeZone(timeZone) {
   try {
     if (typeof timeZone !== "string" || !timeZone.trim()) throw new RangeError("empty");
@@ -77,7 +63,6 @@ export function assertTimeZone(timeZone) {
   }
 }
 
-// Calendar date in a time zone, as YYYY-MM-DD. Accepts a Date or unix seconds.
 export function localDate(timeZone = DEFAULT_TIME_ZONE, when = new Date()) {
   const date = typeof when === "number" ? new Date(when * 1000) : when;
   return new Intl.DateTimeFormat("en-CA", {
@@ -92,7 +77,7 @@ export function addDays(dateStr, days) {
   return timestampToDate(dateToTimestamp(dateStr) + days * 86400);
 }
 
-// Reminder time is stored as seconds after midnight in the "ato" key.
+// Reminder time is seconds after midnight, key "ato".
 export function timeToSeconds(timeStr) {
   if (timeStr === null || timeStr === undefined || timeStr === "") return null;
   if (typeof timeStr === "number") return timeStr;
@@ -114,10 +99,7 @@ export function toUnixTimestamp(date = new Date()) {
   return date.getTime() / 1000;
 }
 
-// Things identifiers are a 16-byte UUID in Bitcoin-style base58: leading zero bytes become
-// leading "1"s, so an id is usually 22 characters and sometimes 21. Things decodes every id into
-// a 16-byte buffer and traps (crashing the Mac app's sync) when an id needs more bytes. Twenty-two
-// random base58 characters overflow about 45% of the time, which is what broke sync on 2026-11-09.
+// Ids are base58 UUIDs of 21 or 22 characters; Things traps (crashing Mac sync) on an id that decodes to more than 16 bytes.
 const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const THINGS_ID_BYTES = 16;
 
@@ -134,7 +116,6 @@ export function encodeBase58(bytes) {
   return "1".repeat(zeros) + out;
 }
 
-// Number of bytes an id decodes to, or -1 when it is not base58 at all.
 export function base58ByteLength(id) {
   if (typeof id !== "string" || id.length === 0) return -1;
   let zeros = 0;
@@ -158,14 +139,11 @@ export function generateUUID() {
   return encodeBase58(crypto.getRandomValues(new Uint8Array(THINGS_ID_BYTES)));
 }
 
-// Property keys that hold arrays of ids, and keys that hold unix-second timestamps.
 const ID_LIST_KEYS = ["pr", "agr", "ar", "tg", "ts", "rt", "dl", "pn"];
 const TIMESTAMP_KEYS = ["cd", "md", "sp", "lai"];
 const CALENDAR_DATE_KEYS = ["sr", "tir", "dd", "icsd"];
 const LATEST_TIMESTAMP = 4102444800; // 2100-01-01; anything later is milliseconds or garbage
 
-// Entities and property keys the connector writes (Things 3.24.2 shapes). A key outside these is a
-// typo or an unverified shape, so it is refused instead of sent. Creates must carry every key.
 const ENTITY_KEYS = {
   Task: ["tt", "nt", "tp", "ss", "sp", "tr", "st", "sb", "sr", "tir", "ato", "dd", "pr", "agr", "ar", "tg", "ix", "ti", "cd", "md", "dds", "rt", "rmd", "dl", "icp", "do", "lai", "lt", "icc", "icsd", "rp", "acrd", "rr", "xx"],
   ChecklistItem: ["tt", "ss", "sp", "ix", "ts", "lt", "cd", "md", "xx"],
@@ -176,10 +154,6 @@ const CREATE_OPTIONAL_KEYS = { Area: ["md"], Tag: ["md"] };
 const KNOWN_ENTITY_NAMES = new Set(Object.values(ENTITY));
 const entityFamily = (name) => String(name).replace(/\d+$/, "");
 
-// A repeating template may only change these; scheduling keys belong to the Things apps. `rr` and
-// `icp` are accepted only in the shapes sampled from Things 3.24.2 (a rule edit that keeps the next
-// day, one that moves it and so also writes tir and icsd, and pause or resume); see the template
-// checks in validateAgainstDatabase.
 const TEMPLATE_SAFE_KEYS = new Set(["tt", "nt", "tg", "tr", "md", "pr", "agr", "ar", "ix", "rr", "icp"]);
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -187,8 +161,6 @@ const illFormed = (v) => typeof v === "string" && typeof v.isWellFormed === "fun
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const sameKeys = (o, keys) => isPlainObject(o) && Object.keys(o).length === keys.length && keys.every((k) => k in o);
 
-// Things repeat rules (rr). Only the shapes Things 3.24.2 itself wrote are accepted (see
-// things-reminders-sync docs/RECURRENCE.md); this is a port of its ThingsRepeat.problems(in:).
 const RR_FAR_FUTURE = 64092211200;
 const RR_KEYS = ["fu", "fa", "of", "tp", "ia", "sr", "rc", "ts", "rrv", "ed"];
 const RR_UNITS = { 16: "daily", 256: "weekly", 8: "monthly", 4: "yearly" };
@@ -259,15 +231,10 @@ function offsetProblems(entries, freq) {
   }
 }
 
-// The plain to-do Things 3.24.2 creates when a repeat is stopped is the only create with lt true and
-// md null. Every other key of it is fixed here except title, notes, tags, container, ix, cd, and
-// the day (sr and tir, which must be equal).
 const STOP_CREATE_FIXED = { tp: 0, ss: 0, sp: null, tr: false, st: 2, sb: 0, ato: null, dd: null, dds: null, rmd: null, icp: false, do: 0, lai: null, lt: true, icc: 0, ti: 0, md: null, icsd: null, rp: null, acrd: null, rr: null };
 const isStopCreate = (change) => change?.t === 0 && entityFamily(change.e) === "Task" && isPlainObject(change.p) && (change.p.lt === true || change.p.md === null);
-// The keys of the rule edit that moves the next day (the app also rewrote ti, which is incidental).
 const RULE_MOVE_KEYS = ["md", "rr", "tir", "icsd"];
 
-// Structural equality for JSON values, ignoring key order.
 function sameJson(a, b) {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
@@ -276,8 +243,6 @@ function sameJson(a, b) {
   return keys.length === Object.keys(b).length && keys.every((k) => k in b && sameJson(a[k], b[k]));
 }
 
-// A repeat rule in words, for the read tools. Reads whatever the Things apps wrote, so anything
-// outside the known shapes is reported as unrecognized instead of guessed at.
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
@@ -304,8 +269,7 @@ export function describeRepeatRule(rr, { hasDeadline = false } = {}) {
 
   const endsOn = isNum(rr.ed) && rr.ed < RR_FAR_FUTURE ? timestampToDate(rr.ed) : null;
   const count = Number.isInteger(rr.rc) && rr.rc > 0 ? rr.rc : null;
-  // With "Add deadlines" on, each date of the rule is a deadline and rr.ts is how many days before
-  // it the occurrence starts (0 or negative).
+  // With "Add deadlines" on, rr.ts is how many days before each deadline the occurrence starts (0 or negative).
   const startsDaysBeforeDeadline = hasDeadline && Number.isInteger(rr.ts) ? Math.abs(rr.ts) : null;
   let summary = `${every}${on}`;
   if (count) summary += `, ${count} time${count === 1 ? "" : "s"}`;
@@ -325,9 +289,6 @@ export function describeRepeatRule(rr, { hasDeadline = false } = {}) {
   };
 }
 
-// Building a repeat rule for a new template. Equal in output to things-reminders-sync's
-// ThingsRepeat.rr(for:start:), and limited to the shapes its docs/RECURRENCE.md samples from the
-// Things app. Anything else is refused: a rule the apps did not write themselves can crash them.
 const REPEAT_SUPPORTED =
   "Supported repeats: daily; weekly on chosen weekdays; monthly on day(s) of the month, on the last day, or on the 1st to 4th or last weekday; " +
   "yearly on a date or on the 1st to 4th weekday of a month; each every 1 to 999 units, ending never, on a date, or after N times; " +
@@ -351,7 +312,6 @@ function nthWeekdayOffset(value, { allowLast }) {
   return { wdo: last ? -1 : value.nth, wd: nameIndex(WEEKDAYS, value.weekday, "weekday") };
 }
 
-// The validated pieces of a `repeat` input: unit code, interval, offsets, mode, and end.
 function parseRepeat(repeat) {
   if (!isPlainObject(repeat)) throw new Error("repeat must be an object with at least a frequency.");
   const extra = Object.keys(repeat).filter((k) => !REPEAT_INPUT_KEYS.includes(k));
@@ -429,8 +389,7 @@ function parseRepeat(repeat) {
   return { unit, fu, fa, of, afterCompletion: false, ends };
 }
 
-// The Things `rr` object for a `repeat` input whose first day is `start` (YYYY-MM-DD). Keys are
-// written in the order Things writes them.
+// Keys are written in the order Things writes them.
 export function buildRepeatRule(repeat, start) {
   const rule = parseRepeat(repeat);
   if (!isDateString(start)) throw new Error('A repeat needs a start date "YYYY-MM-DD".');
@@ -444,8 +403,6 @@ export function buildRepeatRule(repeat, start) {
   return rr;
 }
 
-// Whether the rule's offsets fall on `date`. The interval is counted from the first day, so it
-// plays no part in choosing that day.
 function repeatMatchesDay(rule, date) {
   if (rule.afterCompletion || rule.unit === "daily") return true;
   const d = new Date(dateToTimestamp(date) * 1000);
@@ -460,16 +417,13 @@ function repeatMatchesDay(rule, date) {
   });
 }
 
-// The first day on or after `from` (YYYY-MM-DD) that the rule falls on.
 export function firstRepeatDay(repeat, from) {
   const rule = parseRepeat(repeat);
-  // Nine years covers the longest gap, February 29 across a century year that is not a leap year.
+  // Nine years spans the longest gap (February 29 across a non-leap century).
   for (let i = 0, day = from; i < 3290; i += 1, day = addDays(day, 1)) if (repeatMatchesDay(rule, day)) return day;
   throw new Error("The repeat rule has no matching day.");
 }
 
-// The first day of a new repeating to-do: `starts` when given, otherwise the next matching day.
-// A start in the past or on a day the rule skips is refused instead of moved.
 export function repeatStartDay(repeat, starts, today) {
   if (starts === undefined || starts === null) return firstRepeatDay(repeat, today);
   if (!isDateString(starts)) throw new Error('repeat.starts must be a date "YYYY-MM-DD".');
@@ -495,11 +449,6 @@ function noteProblems(nt) {
 
 const xxOK = (xx) => sameKeys(xx, EMPTY_XX_KEYS) && xx._t === "oo" && isPlainObject(xx.sn) && !Object.keys(xx.sn).length;
 
-// Throws before anything reaches Things Cloud if a change carries an id, date, shape, or reference
-// that the Things apps cannot handle. Every write funnels through commitChanges, which calls this.
-// Without `db` only the shape of each change is checked; with it, references must resolve to live
-// entities of the right type (or be created in the same commit) and cross-field rules use the
-// merged state of each touched entity.
 export function validateChangeMap(body, db = null) {
   const problems = [];
   const entries = Object.entries(body);
@@ -545,7 +494,7 @@ export function validateChangeMap(body, db = null) {
       }
     }
     if ("tt" in p && typeof p.tt !== "string") add("tt must be a string");
-    // A lone surrogate is not valid UTF-8; Things cannot decode the text it ends up in.
+    // A lone surrogate is not valid UTF-8; Things cannot decode it.
     if (illFormed(p.tt)) add("tt contains a lone surrogate");
     if (illFormed(p.nt?.v)) add("nt.v contains a lone surrogate");
     if (illFormed(p.sh)) add("sh contains a lone surrogate");
@@ -566,8 +515,6 @@ export function validateChangeMap(body, db = null) {
       if ("nt" in p) for (const m of noteProblems(p.nt)) add(m);
       if ("icc" in p && p.icc !== null && !inRange(p.icc, 0, Number.MAX_SAFE_INTEGER)) add("icc must be an integer >= 0");
       if ("rr" in p && p.rr !== null) for (const m of repeatRuleProblems(p.rr)) add(`rr ${m}`);
-      // A new repeating template: only the shape the Things app writes for one (an open to-do
-      // parked at st 2 with no start date, whose tir, icsd, and rr.sr are all the first day).
       if (change.t === 0 && isPlainObject(p.rr)) {
         const fixed = { tp: 0, ss: 0, sp: null, tr: false, st: 2, sb: 0, sr: null, ato: null, dd: null, icc: 0, rp: null, acrd: null };
         for (const [key, want] of Object.entries(fixed)) {
@@ -587,9 +534,6 @@ export function validateChangeMap(body, db = null) {
     } else if (family === "ChecklistItem") {
       if ("ts" in p && !(Array.isArray(p.ts) && p.ts.length === 1)) add("a checklist item needs exactly one parent task in ts");
       if ("sp" in p && "ss" in p && (p.ss === 0) !== (p.sp === null)) add("sp must be null exactly when ss is 0");
-      // Stopping a repeat re-creates the template's checklist items for the new to-do with lt true,
-      // md null, and the new to-do's cd. No other checklist create looks like that, and the new
-      // to-do takes no other kind of item.
       if (change.t === 0) {
         const parent = Array.isArray(p.ts) ? body[p.ts[0]] : undefined;
         const underStop = isStopCreate(parent);
@@ -605,7 +549,6 @@ export function validateChangeMap(body, db = null) {
   if (db) validateAgainstDatabase(body, db);
 }
 
-// State-aware checks. `body` already passed the shape checks above.
 function validateAgainstDatabase(body, db) {
   const problems = [];
   const shadow = db.clone();
@@ -643,7 +586,6 @@ function validateAgainstDatabase(body, db) {
     if (family === "Tag") {
       refMust("pn", (r) => r !== id && shadow.tags.has(r), "an existing tag other than itself");
       if ("pn" in p) {
-        // Walk up from the new parent; arriving back at this tag means it would be its own ancestor.
         const seen = new Set();
         for (let up = shadow.tags.get(id)?.parent; up && !seen.has(up); up = shadow.tags.get(up)?.parent) {
           if (up === id) {
@@ -656,7 +598,6 @@ function validateAgainstDatabase(body, db) {
       continue;
     }
 
-    // Tasks, projects, and headings.
     const t = shadow.tasks.get(id);
     const before = db.tasks.get(id);
     refMust("pr", (r) => taskOf(r)?.type === 1 && !taskOf(r).trashed, "an existing, untrashed project");
@@ -666,11 +607,6 @@ function validateAgainstDatabase(body, db) {
 
     if (change.t === 0 && isPlainObject(p.rr) && isNum(p.tir) && p.tir < todayTs) add("a new repeating template cannot start before today");
     if (change.t === 1 && before?.recurrenceRule) {
-      // The two rule edits sampled from Things. Both keep rr.sr from the old rule and put rr.ia on
-      // the template's next day (tir) as it was before the edit. When the new rule falls on that
-      // day the edit is md and rr only. When the next day moves, tir and icsd are written too, both
-      // on the new day, which is later, not before today, and a day the new rule falls on. Nothing
-      // else about a rule may be written.
       const moves = "rr" in p && sameKeys(p, RULE_MOVE_KEYS);
       for (const key of Object.keys(p)) {
         if (!TEMPLATE_SAFE_KEYS.has(key) && !(moves && (key === "tir" || key === "icsd"))) add(`${key} would change a repeating template; edit repeating to-dos in Things`);
@@ -697,8 +633,6 @@ function validateAgainstDatabase(body, db) {
       if ("icp" in p && !sameKeys(p, ["icp", "md"])) add("icp would change a repeating template; pause and resume write exactly icp and md");
     } else if (change.t === 1 && "icp" in p) add("icp applies to repeating templates only");
     if (change.t === 1 && before?.repeatingTemplates?.length) {
-      // Stopping a repeat detaches its open occurrences with {rt: []} and nothing else, in the
-      // commit that tombstones the template.
       const detach = sameKeys(p, ["rt"]) && Array.isArray(p.rt) && !p.rt.length && !before.trashed && !before.status && before.repeatingTemplates.every((r) => stoppedTemplates.includes(r));
       for (const key of ["rr", "rt", "tp"]) if (key in p && !(key === "rt" && detach)) add(`${key} would change a repeating occurrence; edit repeating to-dos in Things`);
     }
@@ -707,7 +641,6 @@ function validateAgainstDatabase(body, db) {
       if (!template) add("the to-do created when a repeat is stopped must come with the tombstone of exactly one repeating template");
       else if (tirOf(template) !== p.sr) add("the to-do created when a repeat is stopped must be on the template's next day (tir)");
       else {
-        // Its checklist is the template's, item for item and in the template's order.
         const want = db.checklistItemsFor(template.uuid);
         const got = Object.values(body)
           .filter((c) => c.t === 0 && entityFamily(c.e) === "ChecklistItem" && c.p.ts?.[0] === id)
@@ -727,10 +660,6 @@ function validateAgainstDatabase(body, db) {
       else if (t.type === 2 && (t.area || t.heading || !t.project)) add("a heading belongs to exactly one project and nothing else");
     }
 
-    // A new open to-do in a completed or canceled project (directly or under one of its headings)
-    // would be hidden in the Logbook with it. Finished work can still be filed there: a to-do
-    // created completed or canceled is allowed. The to-do a stopped repeat leaves behind takes the
-    // template's place and is not a new filing.
     if (change.t === 0 && t.type === 0 && !t.status && !t.recurrenceRule && !isStopCreate(change)) {
       const container = taskOf(shadow.projectIdOf(t));
       if (container?.type === 1 && (container.status === 3 || container.status === 2)) {
@@ -760,7 +689,6 @@ function validateAgainstDatabase(body, db) {
     }
   }
 
-  // Deleting something that live items still point at leaves dangling references.
   if (deleted.size) {
     const dangling = (owner, what, list) => {
       for (const ref of list || []) if (deleted.has(ref)) problems.push(`${owner}: ${what} still references deleted item ${ref}`);
@@ -770,8 +698,6 @@ function validateAgainstDatabase(body, db) {
       dangling(t.uuid, "heading", [t.heading]);
       dangling(t.uuid, "area", [t.area]);
       dangling(t.uuid, "tag list", t.tags);
-      // Stopping a repeat detaches the open occurrences only; completed, canceled, and trashed
-      // ones keep naming the tombstoned template.
       if (!(stopCreates.length && (t.trashed || t.status))) dangling(t.uuid, "repeat template", t.repeatingTemplates);
     }
     for (const c of shadow.checklists.values()) dangling(c.uuid, "parent task", [c.task]);
@@ -782,7 +708,7 @@ function validateAgainstDatabase(body, db) {
   if (problems.length) throw new Error(`Refusing to write data Things cannot handle:\n- ${problems.slice(0, 20).join("\n- ")}`);
 }
 
-// CRC-32 of the UTF-8 text; Things stores it as "ch" on note objects.
+// CRC-32 of the UTF-8 text, stored as "ch" on note objects.
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -814,12 +740,7 @@ function applyNotePatches(text, patches) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Change builders (the wire format lives here and only here)
-// ---------------------------------------------------------------------------
-
-// Resolve a "when" value into the scheduling fields: st (0 inbox, 1 anytime, 2 someday),
-// sb (1 = this evening), sr (scheduled date) and tir (today index reference date).
+// st: 0 inbox, 1 anytime, 2 someday; sb 1 = this evening; sr scheduled date; tir today-index date.
 export function schedulingFields(when, timeZone) {
   const today = localDate(timeZone);
   const clear = { st: 1, sb: 0, sr: null, tir: null };
@@ -844,13 +765,12 @@ export function schedulingFields(when, timeZone) {
         throw new Error(`Invalid "when" value "${when}". Use inbox, today, tomorrow, evening, anytime, someday, or YYYY-MM-DD.`);
       }
       const ts = dateToTimestamp(when);
-      // A date in the future is "Upcoming" (start = someday + scheduled date); today or earlier is Today.
+      // A future date is Upcoming (start = someday + scheduled date); today or earlier is Today.
       return { st: when > today ? 2 : 1, sb: 0, sr: ts, tir: ts };
     }
   }
 }
 
-// A reminder needs a date; with no scheduled date it is attached to today.
 function withReminder(fields, reminderTime, timeZone) {
   const ato = timeToSeconds(reminderTime);
   if (ato === null) return { ...fields, ato: null };
@@ -925,7 +845,6 @@ export function buildTaskCreate({
       tir: sched.tir,
       ato: sched.ato ?? null,
       dd: deadline ? dateToTimestamp(deadline) : null,
-      // A to-do inside a heading belongs to the project through that heading.
       pr: heading ? [] : project ? [project] : [],
       agr: heading ? [heading] : [],
       ar: project || heading ? [] : area ? [area] : [],
@@ -934,7 +853,6 @@ export function buildTaskCreate({
       ti: 0,
       cd,
       md: now,
-      // Defaults Things writes on every new task.
       dds: null,
       rt: [],
       rmd: null,
@@ -953,9 +871,6 @@ export function buildTaskCreate({
   };
 }
 
-// The hidden template of a new repeating to-do, with the fields the Things app writes for one:
-// parked at st 2 with no start date, tir and icsd on the first day, and the rule in rr. Things
-// generates the occurrences from it; none are written here.
 export function buildRepeatingTaskCreate({ repeat, start, ...task }) {
   const rr = buildRepeatRule(repeat, start);
   const change = buildTaskCreate({ ...task, when: "someday", reminderTime: null, deadline: null, status: 0 });
@@ -963,10 +878,6 @@ export function buildRepeatingTaskCreate({ repeat, start, ...task }) {
   return change;
 }
 
-// The plain to-do Things creates for the next day when a repeat is stopped (Items > Repeat > Stop,
-// sampled from Things 3.24.2). Every value is the sampled one except title, notes, tags, container,
-// and ix, which come from the template, cd, and the day. Keys are in the order Things wrote them.
-// The second sample (a template with notes and a tag) shows nt and tg copied from the template.
 export function buildRepeatStopCreate({ title, notes = "", tags = [], project = null, heading = null, area = null, index = 0, day, now = toUnixTimestamp() }) {
   return {
     t: 0,
@@ -1010,8 +921,6 @@ export function buildRepeatStopCreate({ title, notes = "", tags = [], project = 
   };
 }
 
-// A template's checklist item re-created for the to-do a stopped repeat leaves behind (sampled from
-// Things 3.24.2): lt true, md null, cd the new to-do's cd, status and stop date carried over.
 export function buildRepeatStopChecklistCreate({ title, task, index, status = 0, stopDate = null, now }) {
   return {
     t: 0,
@@ -1045,12 +954,6 @@ function statusFields(status, now) {
   return {};
 }
 
-// ---------------------------------------------------------------------------
-// Client
-// ---------------------------------------------------------------------------
-
-// The fields each batch operation writes. A field the operation would not write is refused by
-// name: answering "updated" for a deadline that was never set would be a silent drop.
 const BATCH_FIELDS = {
   "to-do": {
     complete: ["completion_date"],
@@ -1070,8 +973,6 @@ const BATCH_FIELDS = {
 };
 const BATCH_OPTION_NAMES = { when: "when", area: "area", deadline: "deadline", completionDate: "completion_date", completion_date: "completion_date", creationDate: "creation_date", creation_date: "creation_date" };
 
-// Checks the options of a batch against its operation and returns them under the names the patch
-// builder uses. Absent, null, and "" count as not given.
 function batchOptions(kind, operation, options) {
   const allowed = BATCH_FIELDS[kind][operation];
   if (!allowed) throw new Error(`Unknown ${kind} batch operation "${operation}"; use one of ${Object.keys(BATCH_FIELDS[kind]).join(", ")}. Nothing was written.`);
@@ -1101,7 +1002,7 @@ export class ThingsCloudClient {
     this._dbCheckedAt = 0;
   }
 
-  // Single-escaped, as the Swift client does; which form Things Cloud itself wants is unverified.
+  // Single-escaped as in the Swift client; which form Things Cloud wants is unverified.
   static encodePassword(rawPassword) {
     return encodeURIComponent(rawPassword).replace(/[!*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   }
@@ -1121,7 +1022,6 @@ export class ThingsCloudClient {
     };
   }
 
-  // fetch with a bounded retry on 429 (honouring Retry-After).
   async request(url, init = {}, { retries = 2 } = {}) {
     for (let attempt = 0; ; attempt++) {
       const res = await this.fetch(url, {
@@ -1185,7 +1085,7 @@ export class ThingsCloudClient {
     const response = await this.request(`${THINGS_CLOUD_BASE}/version/1/history/${this.historyKey}`, { method: "GET" });
     if (!response.ok) throw new Error(`Failed to fetch history metadata: ${response.status}`);
     const data = await response.json();
-    // A missing or malformed head must not read as "empty history": that would wipe the cache.
+    // A missing or malformed head must not read as an empty history: that would wipe the cache.
     const head = data?.["latest-server-index"];
     if (!Number.isInteger(head) || head < 0) {
       throw new Error(`History metadata has no valid latest-server-index (got ${JSON.stringify(head)}); refusing to treat it as empty.`);
@@ -1213,10 +1113,7 @@ export class ThingsCloudClient {
     };
   }
 
-  // Every change map from `start` up to the server head, in order. current-item-index is the server
-  // head, not the end of a page: a long history comes back in capped pages, so advance by the
-  // number of items received. A page with no items before the head fails closed instead of ending
-  // the sync, which would mark data as read that never arrived.
+  // current-item-index is the server head, not the page end: advance by items received, and fail closed on an empty page.
   async pullRange(start, head) {
     const all = [];
     while (start < head) {
@@ -1230,17 +1127,13 @@ export class ThingsCloudClient {
     return all;
   }
 
-  // Cached database. Within CACHE_TTL_MS it costs no requests; after that it asks for the head
-  // index (one request) and pulls only items added since the last sync. New items are applied to
-  // a copy that replaces the cache only when the whole pull succeeded.
   async syncDatabase({ force = false } = {}) {
     if (!force && this._db && Date.now() - this._dbCheckedAt < CACHE_TTL_MS) return this._db;
 
     const meta = await this.getHistoryMetadata();
     let base = this._db;
     if (base && meta.latestServerIndex < base.latestServerIndex) {
-      // The head went backwards. A real history reset is rebuilt from scratch below; a head of 0
-      // after we held data is far more likely a bad response, so fail closed.
+      // A head of 0 after holding data is more likely a bad response than a reset; fail closed.
       if (meta.latestServerIndex === 0) throw new Error("History head is 0 although a synced history was cached; refusing to discard it.");
       base = null;
     }
@@ -1259,11 +1152,6 @@ export class ThingsCloudClient {
     this._dbCheckedAt = 0;
   }
 
-  // Did a commit whose outcome we never saw (5xx, dropped connection) land? Reads the history
-  // after `ancestor` and looks for every key of the body. An update only counts when its
-  // properties are the ones we sent (md is unique per commit), so another client's edit to the same
-  // item in that window is not mistaken for ours. Returns true, false, or null when the history
-  // cannot be read either.
   async commitLanded(body, ancestor) {
     try {
       const head = (await this.getHistoryMetadata()).latestServerIndex;
@@ -1280,18 +1168,7 @@ export class ThingsCloudClient {
     }
   }
 
-  // Things Cloud takes the changes inside the commit request itself: one POST whose body maps
-  // each UUID to its change. (The separate /stage endpoint is only for oversized objects.)
-  // The body, and so every minted id, is built once: every retry resends the same ids, and a
-  // commit of unknown outcome is checked against the history before anything is resent, so a
-  // retry cannot duplicate a create. All changes in one call land together or not at all.
-  //
-  // `changes` is a list of change maps, or a builder `(db) => list`. A list is a plain patch: it is
-  // resent as it is after a conflict. A builder is for anything computed from the database (a full
-  // tg array, a checklist index, a cascade): it runs against the synced database, and again
-  // against the refreshed one before every resend, so a retry never writes values derived from
-  // state another client has since changed. A builder must mint its ids and timestamps outside
-  // itself, so every run names the same new items. It may return [] when nothing is left to write.
+  // The body and every minted id are built once so a retry resends the same ids; a builder must mint ids and timestamps outside itself.
   async commitChanges(changes) {
     const build = typeof changes === "function" ? changes : null;
     const merge = (list) => {
@@ -1310,8 +1187,6 @@ export class ThingsCloudClient {
     let payload = JSON.stringify(body);
     let ancestor = db.latestServerIndex;
 
-    // After a 409/412 or a verified miss, re-read the head, rebuild what was derived from the old
-    // state, and re-validate against the fresh state.
     const refresh = async () => {
       this.invalidateCache();
       db = await this.syncDatabase({ force: true });
@@ -1328,7 +1203,6 @@ export class ThingsCloudClient {
     };
 
     for (let attempt = 0; ; attempt++) {
-      // A rebuild can find that another client already did the work.
       if (!Object.keys(body).length) return { serverHeadIndex: null };
       const url = `${THINGS_CLOUD_BASE}/version/1/history/${this.historyKey}/commit?ancestor-index=${ancestor}&_cnt=1`;
       let res = null;
@@ -1352,7 +1226,6 @@ export class ThingsCloudClient {
         const data = await res.json().catch(() => ({}));
         const head = data["server-head-index"] ?? null;
         if (this._db && head === ancestor + 1 && this._db.latestServerIndex === ancestor) {
-          // Only our commit landed since the last sync: apply it locally instead of re-pulling.
           const next = this._db.clone();
           next.applyChangeMap(JSON.parse(payload));
           next.latestServerIndex = head;
@@ -1364,13 +1237,11 @@ export class ThingsCloudClient {
         return { serverHeadIndex: head };
       }
 
-      // The index was stale (another client committed): nothing was written. Retry with the real head.
       if (res && (res.status === 409 || res.status === 412) && attempt < 2) {
         await refresh();
         continue;
       }
 
-      // 5xx or a dropped connection: the commit may or may not have been applied. Check before resending.
       if (!res || res.status >= 500) {
         const detail = res ? `${res.status} ${await res.text().catch(() => "")}` : `network error: ${netError?.message}`;
         const landed = await this.commitLanded(body, ancestor);
@@ -1392,18 +1263,13 @@ export class ThingsCloudClient {
     }
   }
 
-  // Backwards-compatible name used by older callers.
   async stageAndCommitChanges(changes) {
     return this.commitChanges(changes);
   }
 
-  // --- Reference resolution -------------------------------------------------
-
   resolveTagIds(db, tags = []) {
     return [...new Set(tags.map((tag) => db.resolveRef("tag", tag)))];
   }
-
-  // --- To-dos ---------------------------------------------------------------
 
   async createTodo({
     title,
@@ -1426,8 +1292,6 @@ export class ThingsCloudClient {
     const db = await this.syncDatabase();
     const taskUUID = generateUUID();
     const now = toUnixTimestamp();
-    // A repeating to-do is a template. Its first day comes from repeat.starts (or a dated "when"),
-    // defaulting to the next day the rule falls on; everything a template cannot carry is refused.
     let repeatStart = null;
     if (repeat !== null && repeat !== undefined) {
       const not = (what) => new Error(`A repeating to-do cannot be created with ${what}. Create it without, or set that on each occurrence in Things.`);
@@ -1444,12 +1308,9 @@ export class ThingsCloudClient {
       }
       repeatStart = repeatStartDay(repeat, starts, today);
     }
-    // A reminder needs a date: with no "when" it goes on today, and an undated list is refused.
     if (reminderTime && UNDATED_WHEN.includes(when)) throw new Error(REMINDER_NEEDS_DATE(when));
-    // A to-do in a project, heading, or area cannot sit in the Inbox; default to Anytime there.
     if (when === undefined || when === null) when = reminderTime ? "today" : project || heading || area ? "anytime" : "inbox";
     const projectId = project ? db.resolveRef("project", project) : null;
-    // With a project given, the heading must be one of that project's headings.
     const headingId = heading ? (projectId ? db.resolveHeadingIn(projectId, heading) : db.resolveRef("heading", heading)) : null;
 
     let ss = status;
@@ -1511,7 +1372,6 @@ export class ThingsCloudClient {
     };
   }
 
-  // Build the property patch for an update. Throws on unknown references or bad dates.
   buildTaskPatch(db, updates, now = toUnixTimestamp()) {
     const existing = updates.__uuid ? db.tasks.get(updates.__uuid) : null;
     let statusArg = updates.status;
@@ -1536,8 +1396,6 @@ export class ThingsCloudClient {
     if (updates.when !== undefined) {
       const sched = schedulingFields(updates.when, this.timeZone);
       Object.assign(p, sched);
-      // A dated move keeps the reminder time. Inbox, Anytime, and Someday have no date, so the
-      // reminder is cleared with it (as the Things Reminders Sync writer does).
       if (sched.sr === null) p.ato = null;
     }
 
@@ -1548,7 +1406,6 @@ export class ThingsCloudClient {
       Object.assign(p, withReminder({ st: p.st ?? 1, sb: p.sb ?? 0, sr: existingSr, tir: p.tir ?? null }, reminderTime, this.timeZone));
       if (updates.when === undefined) {
         if (existingSr === null && reminderTime) {
-          // sr/tir/st were set by withReminder
         } else {
           delete p.sr;
           delete p.tir;
@@ -1560,7 +1417,6 @@ export class ThingsCloudClient {
 
     if (updates.deadline !== undefined) p.dd = updates.deadline ? dateToTimestamp(updates.deadline) : null;
 
-    // Creation date: cannot be in the future
     const rawCd = updates.creationDate ?? updates.creation_date ?? updates["creation-date"];
     if (rawCd !== undefined && rawCd !== null) {
       const cdTs = parseIsoDate(rawCd);
@@ -1569,7 +1425,6 @@ export class ThingsCloudClient {
       }
     }
 
-    // Completion date: only applies to completed or canceled items; cannot be in the future
     const rawComp = updates.completionDate ?? updates.completion_date ?? updates["completion-date"];
     if (rawComp !== undefined && rawComp !== null) {
       const effectiveSs = p.ss !== undefined ? p.ss : existing?.status;
@@ -1583,9 +1438,6 @@ export class ThingsCloudClient {
       }
     }
 
-    // Containers: null or "" clears; a heading implies its project. When a project (or a list that
-    // is a project) comes with a heading, the heading must be one of that project's headings and
-    // the to-do is filed under it.
     const headingRef = updates.heading ?? updates["heading-id"];
     const listRef = updates.list ?? updates["list-id"];
     const list = listRef ? db.resolveListRef(listRef) : null;
@@ -1619,15 +1471,12 @@ export class ThingsCloudClient {
     if (updates.trashed !== undefined) p.tr = Boolean(updates.trashed);
     if (updates.type !== undefined) p.tp = updates.type;
 
-    // Moving an Inbox to-do into a project, heading, or area takes it out of the Inbox.
     const movedIn = [p.pr, p.agr, p.ar].some((ids) => ids && ids.length);
     if (movedIn && p.st === undefined && existing?.type === 0 && existing.start === 0) Object.assign(p, { st: 1, sb: 0 });
 
     return p;
   }
 
-  // The to-do, project, and heading tools each accept only their own kind of item: a project or
-  // heading id given to a to-do tool (or the reverse) is refused, never written.
   requireKind(db, uuid, type) {
     const wanted = TASK_KINDS[type];
     const t = db.tasks.get(uuid);
@@ -1638,11 +1487,6 @@ export class ThingsCloudClient {
     throw new Error(`${uuid} is ${aKind(actual)}, not a ${wanted}; nothing was changed.${hint}`);
   }
 
-  // Completing or canceling a project closes its open to-dos in the same commit, as the Things
-  // app does: each open, untrashed to-do in the project or under its headings gets the status
-  // write of a single to-do (md, ss, sp) with the project's own timestamps. To-dos already
-  // completed, canceled, or trashed, headings, and repeating templates are left alone. Returns []
-  // when `patch` does not close the project; reopening a project reopens nothing.
   projectCloseChanges(db, projectId, patch) {
     if (patch.ss !== 3 && patch.ss !== 2) return [];
     return [...db.tasks.values()]
@@ -1650,8 +1494,6 @@ export class ThingsCloudClient {
       .map((t) => ({ [t.uuid]: { t: 1, e: ENTITY.task, p: { md: patch.md, ss: patch.ss, sp: patch.sp } } }));
   }
 
-  // The patch can depend on the item as it is (appended notes, a kept reminder, the open to-dos
-  // of a project being closed), so it is built inside the commit and rebuilt after a conflict.
   async updateTask(uuid, updates, type) {
     const now = toUnixTimestamp();
     let patch;
@@ -1674,19 +1516,13 @@ export class ThingsCloudClient {
     return this.updateTodo(uuid, { trashed: true });
   }
 
-  // Edit, pause, resume, or stop the repeat of a to-do. `id` is the template or one of its
-  // occurrences. Each action writes exactly what Things 3.24.2 was sampled writing for it
-  // (2026-11-09), and anything that would need a shape that was not sampled is refused.
   async updateRepeat(id, { action, repeat = null } = {}) {
     if (!["rule", "pause", "resume", "stop"].includes(action)) throw new Error('action must be "rule", "pause", "resume", or "stop".');
     const hasRepeat = repeat !== null && repeat !== undefined;
     if (action === "rule" && !hasRepeat) throw new Error('The "rule" action needs a repeat object with the new rule.');
     if (action !== "rule" && hasRepeat) throw new Error(`"repeat" goes with the "rule" action only, not "${action}"; nothing was changed.`);
 
-    // Everything below is decided from the template as it is now, so it is planned inside the
-    // commit and planned again from the refreshed database after a conflict.
     const now = toUnixTimestamp();
-    // One ordered pool of new ids, so a plan rebuilt after a conflict names the same new items.
     const ids = [];
     let plan;
     await this.commitChanges((db) => {
@@ -1697,8 +1533,6 @@ export class ThingsCloudClient {
     return plan.result;
   }
 
-  // The changes and the tool result for one things_update_repeat call against `db`. `mintId`
-  // returns the ids of the items a stop creates, in order.
   planRepeatUpdate(db, id, { action, repeat }, now, mintId) {
     const given = this.requireKind(db, id, 0);
     let template = given;
@@ -1733,8 +1567,6 @@ export class ThingsCloudClient {
       const hasStarts = starts !== undefined && starts !== null;
       let newDay = nextDay;
       if (hasStarts ? starts !== nextDay : !repeatMatchesDay(rule, nextDay)) {
-        // The next day moves: to repeat.starts, or to the first day the new rule falls on, counted
-        // from the current next day and never from before today.
         if (!hasStarts) newDay = firstRepeatDay(repeat, nextDay < today ? today : nextDay);
         else {
           if (!isDateString(starts)) throw new Error('repeat.starts must be a date "YYYY-MM-DD". Nothing was changed.');
@@ -1747,8 +1579,6 @@ export class ThingsCloudClient {
       if (!repeatMatchesDay(rule, newDay)) {
         throw new Error(`${newDay} is not a day the new rule falls on. The next one is ${firstRepeatDay(repeat, newDay < today ? today : newDay)}; give that as repeat.starts or leave repeat.starts out. Nothing was changed.`);
       }
-      // The builder's rule for a first day of nextDay (so ia is the next day before the edit), with
-      // the old rule's sr.
       const rr = { ...buildRepeatRule(repeat, nextDay), sr: old.sr };
       const moved = newDay !== nextDay;
       const day = dateToTimestamp(newDay);
@@ -1759,7 +1589,6 @@ export class ThingsCloudClient {
       };
     }
 
-    // stop
     const trashInstead = `Trashing the template (things_delete_todo with id ${tid}) also ends the repeat. Nothing was changed.`;
     if (paused) throw new Error(`The repeating to-do ${tid} is paused, and stopping a paused repeat was not sampled from Things. Resume it first (action "resume"), then stop it. ${trashInstead}`);
     if (template.deadlineSentinel || (template.reminderSeconds !== null && template.reminderSeconds !== undefined)) {
@@ -1781,8 +1610,6 @@ export class ThingsCloudClient {
       now,
     });
     const open = [...db.tasks.values()].filter((t) => t.repeatingTemplates?.includes(tid) && !t.trashed && !t.status);
-    // The template's checklist items are re-created for the new to-do, in order, and its own are
-    // tombstoned with it.
     const items = db.checklistItemsFor(tid);
     const copies = items.map((c, i) => ({
       [mintId()]: buildRepeatStopChecklistCreate({ title: c.title ?? "", task: newId, index: i, status: c.status ?? 0, stopDate: c.stopDate ?? null, now }),
@@ -1799,12 +1626,6 @@ export class ThingsCloudClient {
     };
   }
 
-  // Tombstones for `ids` plus everything that would otherwise be left pointing at them: checklist
-  // items, headings, and trashed children of a purged project or heading, and tag or area
-  // references on items that stay. A trashed project or heading takes all of its contents with it:
-  // Things keeps tr false on the to-dos inside a trashed project and removes them together with
-  // it when the Trash is emptied. Live children of a project that is not trashed are left alone;
-  // the validator then refuses the commit and names them.
   purgeChanges(db, ids, now = toUnixTimestamp()) {
     const purge = new Set(ids);
     const withContents = new Set(ids.filter((id) => db.tasks.get(id)?.trashed));
@@ -1840,14 +1661,9 @@ export class ThingsCloudClient {
     return changes;
   }
 
-  // Permanently remove one item of the named kind ("to-do", "project", "heading", or "checklist
-  // item"). An id of any other kind is refused: a parent's id given by mistake must not delete
-  // the parent.
   async deleteEntity(uuid, kind) {
     if (kind !== "checklist item" && !TASK_KINDS.includes(kind)) throw new Error(`deleteEntity needs a kind (${TASK_KINDS.join(", ")}, or checklist item).`);
     const now = toUnixTimestamp();
-    // The cascade (contents, tag and area references) is read from the database, so it is rebuilt
-    // after a conflict.
     await this.commitChanges((db) => {
       if (kind === "checklist item") {
         if (!db.checklists.has(uuid)) {
@@ -1863,8 +1679,6 @@ export class ThingsCloudClient {
   async deleteTodo(uuid) {
     return this.deleteEntity(uuid, "to-do");
   }
-
-  // --- Projects and headings --------------------------------------------------
 
   async createProject({
     title,
@@ -1917,8 +1731,6 @@ export class ThingsCloudClient {
     return { id: uuid, title, updated: true };
   }
 
-  // --- Areas and tags ---------------------------------------------------------
-
   async createArea({ title, tags = [] }) {
     const db = await this.syncDatabase();
     const uuid = generateUUID();
@@ -1937,11 +1749,9 @@ export class ThingsCloudClient {
 
   async deleteArea(uuid, { deleteContents = false } = {}) {
     const now = toUnixTimestamp();
-    // The list of items in the area is read from the database, so it is rebuilt after a conflict.
     await this.commitChanges((db) => {
       if (!db.areas.has(uuid)) throw new Error(`No area with id ${uuid}.`);
       const changes = [];
-      // Items always lose the reference to the deleted area; with deleteContents they are trashed too.
       for (const t of db.tasks.values()) {
         if (t.area !== uuid) continue;
         const p = { ar: [], md: now };
@@ -1954,8 +1764,6 @@ export class ThingsCloudClient {
     return { id: uuid, deleted: true, contentsPurged: deleteContents };
   }
 
-  // Things keeps tag titles unique; a second "work" beside "Work" would make every later write
-  // that names the tag ambiguous.
   requireFreeTagTitle(db, title, exceptId = null) {
     const clash = [...db.tags.values()].find((g) => g.uuid !== exceptId && (g.title || "").toLowerCase() === String(title).trim().toLowerCase());
     if (clash) throw new Error(`A tag named "${clash.title}" already exists (${clash.uuid}).`);
@@ -2000,8 +1808,6 @@ export class ThingsCloudClient {
 
   async deleteTag(uuid) {
     const now = toUnixTimestamp();
-    // Removing a tag rewrites the full tg array of every item that carries it, from the database
-    // as it is when the commit is sent.
     await this.commitChanges((db) => {
       if (!db.tags.has(uuid)) throw new Error(`No tag with id ${uuid}.`);
       return this.purgeChanges(db, [uuid], now);
@@ -2009,12 +1815,9 @@ export class ThingsCloudClient {
     return { id: uuid, deleted: true };
   }
 
-  // --- Checklist items --------------------------------------------------------
-
   async addChecklistItems(taskUUID, items) {
     const now = toUnixTimestamp();
     const created = items.map((item) => ({ id: generateUUID(), title: typeof item === "string" ? item : item.title, status: "open" }));
-    // The new items go after the last one the to-do has when the commit is sent.
     await this.commitChanges((db) => {
       const task = db.tasks.get(taskUUID);
       if (!task || task.type !== 0) throw new Error(`No to-do with id ${taskUUID}.`);
@@ -2036,8 +1839,6 @@ export class ThingsCloudClient {
     });
     const created = fresh.map(({ id, title, status }) => ({ id, title, status: status === 3 ? "completed" : status === 2 ? "canceled" : "open" }));
 
-    // Replacing means tombstoning every item the to-do has when the commit is sent, including one
-    // another client added a moment ago.
     await this.commitChanges((db) => {
       const task = db.tasks.get(taskUUID);
       if (!task || task.type !== 0) throw new Error(`No to-do with id ${taskUUID}.`);
@@ -2063,8 +1864,6 @@ export class ThingsCloudClient {
     return this.deleteEntity(uuid, "checklist item");
   }
 
-  // --- Compound operations -----------------------------------------------------
-
   async duplicateTodo(uuid) {
     const db = await this.syncDatabase();
     const orig = this.requireKind(db, uuid, 0);
@@ -2088,16 +1887,11 @@ export class ThingsCloudClient {
     let seen = null;
     let trashed = [];
     let tasksPurged = [];
-    // After a conflict the purge is rebuilt from the refreshed database, and only for items that
-    // were in the Trash when the tool was called and still are: something restored in the
-    // meantime is kept, and something trashed in the meantime waits for the next call.
     await this.commitChanges((db) => {
       const inTrash = [...db.tasks.values()].filter((t) => t.trashed).map((t) => t.uuid);
       seen ??= new Set(inTrash);
       trashed = inTrash.filter((id) => seen.has(id));
       const changes = trashed.length ? this.purgeChanges(db, trashed, now) : [];
-      // Everything tombstoned, checklist items included; containedCount is what went with a trashed
-      // project or heading without being marked trashed itself.
       tasksPurged = changes.filter((c) => Object.values(c)[0].t === 2).map((c) => Object.keys(c)[0]).filter((id) => db.tasks.has(id));
       return changes;
     });
@@ -2114,18 +1908,15 @@ export class ThingsCloudClient {
     return this.updateTodo(uuid, updates);
   }
 
-  // Turn a to-do into a project; its checklist items become to-dos inside it.
   async convertTodoToProject(uuid) {
     const now = toUnixTimestamp();
-    const todoIds = new Map(); // checklist item id -> id of the to-do it becomes, the same on every build
+    const todoIds = new Map();
     let task;
     let checklistItems;
-    // The checklist is read from the database, so the conversion is rebuilt after a conflict.
     await this.commitChanges((db) => {
       task = this.requireKind(db, uuid, 0);
       checklistItems = db.checklistItemsFor(uuid);
       const patch = { tp: 1, pr: [], agr: [], md: now };
-      // Things has no Inbox projects: a project made from an Inbox to-do goes to Anytime.
       if (task.start === 0) Object.assign(patch, { st: 1, sb: 0 });
       const changes = [{ [uuid]: { t: 1, e: ENTITY.task, p: patch } }];
 
@@ -2148,12 +1939,8 @@ export class ThingsCloudClient {
     return { id: uuid, title: task.title, type: "project", tasksCreated: checklistItems.length };
   }
 
-  // Import Things JSON (https://culturedcode.com/things/support/articles/2803573/).
   async importJson(payload) {
     const now = toUnixTimestamp();
-    // An import reads the database (titles, appended notes, added tags, checklist indexes, the
-    // to-dos of a project it closes), so it is planned inside the commit and planned again after a
-    // conflict. New ids are handed out in order from one pool, so every plan names the same items.
     const ids = [];
     let plan;
     await this.commitChanges((db) => {
@@ -2164,10 +1951,7 @@ export class ThingsCloudClient {
     return plan.result;
   }
 
-  // The changes and the tool result of one import against `base`. `mint()` returns the next new id.
   planImport(base, payload, now, mint) {
-    // Later items resolve titles of earlier ones, so created items are applied to a copy of the
-    // cache. A refused or failed commit then leaves the cached database untouched.
     const db = base.clone();
     const items = Array.isArray(payload) ? payload : [payload];
     const changes = [];
@@ -2196,9 +1980,6 @@ export class ThingsCloudClient {
     };
     const updated = new Map();
 
-    // A project this import creates completed or canceled takes its new open to-dos with it, as
-    // closing an existing project does: each is created with the project's status and stop date.
-    // A to-do with its own completed or canceled status keeps it.
     const closedNew = new Map();
     let todosClosedWithProject = 0;
     const closingProject = (ownStatus, projectId) => (ownStatus === 0 && closedNew.get(projectId)) || null;
@@ -2208,8 +1989,6 @@ export class ThingsCloudClient {
       todosClosedWithProject++;
     };
 
-    // The connector mints every new id itself. An id on a create usually means the caller meant
-    // "operation": "update"; writing it would fork or overwrite an item, so refuse instead.
     const rejectCallerIds = (list, where) => {
       for (const entry of list || []) {
         if ((entry.operation || "create") === "create" && entry.id) {
@@ -2217,7 +1996,6 @@ export class ThingsCloudClient {
         }
       }
     };
-    // Nothing may be dropped silently: an entry this importer cannot write is an error, not a no-op.
     for (const item of items) {
       if (!isPlainObject(item)) throw new Error("Each import entry must be an object with a type and attributes.");
       if (!["to-do", "project", undefined].includes(item.type)) throw new Error(`Unsupported top-level type "${item.type}"; use "to-do" or "project".`);
@@ -2252,7 +2030,6 @@ export class ThingsCloudClient {
 
         if ("prepend-checklist-items" in attrs) throw new Error(`"prepend-checklist-items" is not supported on updates; use "checklist-items" (replaces) or "append-checklist-items".`);
         const patch = this.buildTaskPatch(db, { ...attrs, __uuid: item.id }, now);
-        // A commit holds one change per id, so a second update of the same item joins the first.
         if (updated.has(item.id)) Object.assign(updated.get(item.id), patch);
         else {
           updated.set(item.id, patch);
@@ -2264,8 +2041,6 @@ export class ThingsCloudClient {
         const itemResult = { id: item.id, type, operation: "updated", title: patch.tt || existing.title || "Untitled" };
         itemResults.push(itemResult);
         if (type === "project" && (patch.ss === 3 || patch.ss === 2)) {
-          // Closing a project closes its open to-dos. One change per id: a to-do this import
-          // already created or updated takes the status in that change.
           const closed = this.projectCloseChanges(db, item.id, patch);
           for (const change of closed) {
             const [childId] = Object.keys(change);
@@ -2279,7 +2054,6 @@ export class ThingsCloudClient {
           }
           itemResult.todosClosed = closed.length;
         }
-        // "checklist-items" replaces the checklist, as in Things JSON; "append-checklist-items" adds to it.
         const current = db.checklistItemsFor(item.id);
         if (attrs["checklist-items"] || attrs.checklist) {
           for (const c of current) {
@@ -2380,7 +2154,6 @@ export class ThingsCloudClient {
         const headingRef = attrs["heading-id"] || attrs.heading;
         const listRef = attrs["list-id"] || attrs.list ? db.resolveListRef(attrs["list-id"] || attrs.list) : null;
         if (headingRef) {
-          // With a project list given, the heading must be one of that project's headings.
           heading = listRef?.type === "project" ? db.resolveHeadingIn(listRef.id, headingRef) : db.resolveRef("heading", headingRef);
         } else if (listRef) {
           if (listRef.type === "project") project = listRef.id;
@@ -2399,7 +2172,6 @@ export class ThingsCloudClient {
         }
 
         const ownStatus = attrs.completed === true ? 3 : attrs.canceled === true ? 2 : (attrs.status === "completed" ? 3 : attrs.status === "canceled" ? 2 : 0);
-        // Only a project created by this import closes a new to-do; an existing closed one refuses it.
         const closing = closingProject(ownStatus, db.projectIdOf({ project, heading }));
         const status = closing ? closing.ss : ownStatus;
         const todoChange = buildTaskCreate({
@@ -2443,7 +2215,6 @@ export class ThingsCloudClient {
     };
   }
 
-  // To-dos and projects carry tags; headings do not.
   taggable(db, uuid) {
     const task = db.tasks.get(uuid);
     if (!task) throw new Error(`Task not found: ${uuid}`);
@@ -2451,9 +2222,6 @@ export class ThingsCloudClient {
     return task;
   }
 
-  // Things stores tags as one full tg array, so adding or removing a tag is a read-modify-write:
-  // `tagsFor(db, task)` computes the array from the item as it is when the commit is sent, and
-  // again after a conflict, so a tag another client added in between is kept.
   async retagTask(taskUUID, tagsFor) {
     const now = toUnixTimestamp();
     await this.commitChanges((db) => {
@@ -2474,8 +2242,6 @@ export class ThingsCloudClient {
     });
   }
 
-  // One commit: every item lands or none does. The result lists each item so the caller can see
-  // exactly what was written; any unknown id refuses the whole batch and names every bad id.
   async batchUpdateTodos(uuids, operation, options = {}) {
     const o = batchOptions("to-do", operation, options);
     if (operation === "reschedule" && !o.when) throw new Error('Operation "reschedule" needs "when".');
@@ -2520,9 +2286,6 @@ export class ThingsCloudClient {
     return result;
   }
 
-  // `alsoFor(db, uuid, patch)` returns further changes that belong in the same commit as that item.
-  // The whole batch is built inside the commit, and built again after a conflict, because a patch
-  // can depend on the item as it is and a closed project takes its open to-dos with it.
   async commitBatch(uuids, operation, label, exists, patchFor, alsoFor = null) {
     const ids = [...new Set(uuids)];
     const now = toUnixTimestamp();
@@ -2552,10 +2315,6 @@ export class ThingsCloudClient {
     return this.importJson(items);
   }
 }
-
-// ---------------------------------------------------------------------------
-// CSV parsing and Asana / CSV migration helpers
-// ---------------------------------------------------------------------------
 
 export function parseCSV(csvText) {
   const rows = [];
@@ -2668,10 +2427,6 @@ export function convertCsvToThingsJson(csvText, { defaultProject = null, default
   return tasks;
 }
 
-// ---------------------------------------------------------------------------
-// In-memory database built from the history
-// ---------------------------------------------------------------------------
-
 const first = (arr) => (Array.isArray(arr) && arr.length ? arr[0] : null);
 
 export class ThingsDatabase {
@@ -2688,16 +2443,12 @@ export class ThingsDatabase {
     return localDate(this.timeZone);
   }
 
-  // A copy whose "today" and calendar days are in another time zone, for reading only: Today,
-  // Upcoming, deadlines, the Logbook day filters, and the daily summary. Writes always go through
-  // the client's own database and its configured zone.
   inTimeZone(timeZone) {
     const copy = this.clone();
     copy.timeZone = assertTimeZone(timeZone);
     return copy;
   }
 
-  // Entities are replaced, never mutated, so copying the maps is enough for an independent copy.
   clone() {
     const copy = new ThingsDatabase(this.timeZone);
     copy.tasks = new Map(this.tasks);
@@ -2751,7 +2502,7 @@ export class ThingsDatabase {
     if ("sr" in p) out.startDate = timestampToDate(p.sr);
     if ("tir" in p) out.todayRefDate = timestampToDate(p.tir);
     if ("dd" in p) {
-      // A repeating template with "Add deadlines" carries the far-future sentinel, not a real date.
+      // A repeating template with "Add deadlines" carries a far-future sentinel, not a real date.
       out.deadlineSentinel = isNum(p.dd) && p.dd >= RR_FAR_FUTURE;
       out.deadline = out.deadlineSentinel ? null : timestampToDate(p.dd);
     }
@@ -2799,8 +2550,6 @@ export class ThingsDatabase {
     return out;
   }
 
-  // --- Lookups ----------------------------------------------------------------
-
   entityOf(uuid) {
     if (this.tasks.has(uuid)) return ENTITY.task;
     if (this.areas.has(uuid)) return ENTITY.area;
@@ -2809,7 +2558,6 @@ export class ThingsDatabase {
     return null;
   }
 
-  // Turn an id or a (case-insensitive) title into an id; throws if nothing or several match.
   resolveRef(kind, value) {
     const wanted = String(value).trim();
     const pools = {
@@ -2831,8 +2579,6 @@ export class ThingsDatabase {
     throw new Error(`No ${kind} found for "${wanted}".${hint}`);
   }
 
-  // A heading of one given project, by id or (case-insensitive) title. A heading that exists only
-  // in another project is refused, and a title shared with other projects is not ambiguous here.
   resolveHeadingIn(projectId, value) {
     const wanted = String(value).trim();
     const live = (t) => t?.type === 2 && !t.trashed;
@@ -2855,7 +2601,6 @@ export class ThingsDatabase {
     return null;
   }
 
-  // Resolve a list reference which can be either a project or an area.
   resolveListRef(value) {
     const wanted = String(value).trim();
     const task = this.tasks.get(wanted);
@@ -2905,7 +2650,6 @@ export class ThingsDatabase {
   }
 
   whenOf(t) {
-    // A template is the hidden holder of a rule, not a Someday to-do.
     if (t.recurrenceRule) return "repeating";
     if (t.start === 0) return "inbox";
     if (t.start === 2) return t.startDate || "someday";
@@ -2928,11 +2672,8 @@ export class ThingsDatabase {
       when: this.whenOf(t),
       scheduledDate: template ? null : t.startDate || null,
       deadline: t.deadline || null,
-      // A repeating template: the rule in words, and the day Things will show the next occurrence.
-      // An occurrence is an ordinary to-do that names its template.
       repeating: template || undefined,
       repeatRule: rule?.summary,
-      // paused: Things creates no occurrences until the repeat is resumed.
       repeat: rule ? { ...rule, nextOccurrence: t.todayRefDate || null, paused: Boolean(t.instanceCreationPaused) } : undefined,
       repeatTemplateId: (!template && t.repeatingTemplates?.[0]) || undefined,
       reminderTime: secondsToTime(t.reminderSeconds),
@@ -2952,19 +2693,16 @@ export class ThingsDatabase {
     };
   }
 
-  // To-dos that can appear in lists: not trashed, not a repeating template.
   isLive(t) {
     return !t.trashed && !t.recurrenceRule;
   }
 
-  // Things leaves tr false on the contents of a trashed project (or heading); they are in the
-  // Trash with it all the same.
+  // Things leaves tr false on the contents of a trashed project or heading; they are in the Trash with it.
   inTrashedContainer(t) {
     const heading = t.heading ? this.tasks.get(t.heading) : null;
     return Boolean(heading?.trashed || this.tasks.get(this.projectIdOf(t))?.trashed);
   }
 
-  // Open to-dos as the Things lists show them: also not inside a trashed, completed, or canceled project.
   getOpenTasks() {
     return [...this.tasks.values()].filter((t) => {
       if (t.type !== 0 || t.status !== 0 || !this.isLive(t) || this.inTrashedContainer(t)) return false;
@@ -2981,9 +2719,7 @@ export class ThingsDatabase {
 
   getToday() {
     const today = this.today();
-    // As in the Things app: everything whose start date has arrived, including scheduled to-dos
-    // still at st 2 (the apps flip them to st 1 only when they next run), plus to-dos with no
-    // start date whose deadline is today or overdue, unless that deadline was dismissed from Today.
+    // Scheduled to-dos still at st 2 count as Today once their start arrives (the apps flip them to st 1 only on next run).
     return this.getOpenTasks()
       .filter((t) => {
         if (t.startDate) return t.start !== 0 && t.startDate <= today;
@@ -3006,8 +2742,6 @@ export class ThingsDatabase {
       .map((t) => this.formatTask(t));
   }
 
-  // Read filters take an id or a title the way writes do: case-insensitive, and an unknown or
-  // ambiguous name is an error instead of an empty list.
   filterId(kind, value) {
     return value ? this.resolveRef(kind, value) : null;
   }
@@ -3050,8 +2784,6 @@ export class ThingsDatabase {
       limit = limitOrOptions;
     }
 
-    // A bare YYYY-MM-DD bound is a calendar day in the connector's time zone, like every other date
-    // the tools show; a full timestamp is compared as an instant.
     const sinceDay = isDateString(since) ? since : null;
     const untilDay = isDateString(until) ? until : null;
     const sinceTs = since && !sinceDay ? (typeof since === "number" ? since : parseIsoDate(since)) : null;
@@ -3095,8 +2827,6 @@ export class ThingsDatabase {
     return [...this.tasks.values()].filter((t) => t.trashed).map((t) => this.formatTask(t));
   }
 
-  // The to-dos of a project, directly or under its headings. Repeating templates are left out:
-  // they are hidden rule holders, and their occurrences are the to-dos.
   projectTodos(projectId) {
     return [...this.tasks.values()].filter((t) => t.type === 0 && this.isLive(t) && this.projectIdOf(t) === projectId);
   }
@@ -3112,7 +2842,7 @@ export class ThingsDatabase {
       })
       .map((p) => {
         const todos = this.projectTodos(p.uuid);
-        const completed = todos.filter((t) => t.status === 3 || t.status === 2).length; // canceled counts as done, as in Things
+        const completed = todos.filter((t) => t.status === 3 || t.status === 2).length;
         return {
           id: p.uuid,
           title: p.title,
@@ -3193,8 +2923,6 @@ export class ThingsDatabase {
     };
   }
 
-  // Among several items with the same title, the one a person most likely means: not trashed, not
-  // a repeating template, open.
   static bestMatch(matches) {
     const rank = (t) => (t.trashed ? 4 : 0) + (t.recurrenceRule ? 2 : 0) + (t.status ? 1 : 0);
     return [...matches].sort((a, b) => rank(a) - rank(b))[0];
@@ -3242,7 +2970,6 @@ export class ThingsDatabase {
       tags: this.tagTitles(p.tags),
       headings,
       ungroupedTasks,
-      // Rules that generate to-dos in this project; not to-dos themselves and not counted as open.
       repeatingTemplates: repeatingTemplates.length ? repeatingTemplates : undefined,
     };
   }
@@ -3277,7 +3004,6 @@ export class ThingsDatabase {
   getTask(taskIdentifier) {
     const wanted = String(taskIdentifier).toLowerCase();
     const titled = [...this.tasks.values()].filter((task) => task.title && task.title.toLowerCase() === wanted);
-    // By title: a to-do before a project or heading of the same name, then the most likely one.
     const t = this.tasks.get(taskIdentifier) || ThingsDatabase.bestMatch(titled.some((x) => x.type === 0) ? titled.filter((x) => x.type === 0) : titled);
     return t ? this.formatTask(t) : null;
   }
@@ -3289,7 +3015,6 @@ export class ThingsDatabase {
     project = this.filterId("project", project);
     return [...this.tasks.values()]
       .filter((t) => {
-        // Repeating templates are listed by getRepeatingTodos; here they would double every occurrence.
         if (!this.isLive(t) || t.type === 2) return false;
         if (status === "open" && t.status !== 0) return false;
         if (status === "completed" && t.status !== 3) return false;

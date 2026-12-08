@@ -24,7 +24,6 @@ function fixListToolsSchemaDialect(server) {
   });
 }
 
-// The `repeat` input shared by things_add_todo and things_update_repeat.
 const repeatSchema = z
   .object({
     frequency: z.enum(["daily", "weekly", "monthly", "yearly"]).describe("Repeat unit"),
@@ -58,8 +57,6 @@ export class ThingsMCP extends McpAgent {
         "Things 3 to-dos. If a things-3 skill is available, load it before reading or changing data: it covers titles, scheduling, tags, reviews, and this server's quirks. Search before creating, tags must already exist, and never call things_empty_trash or permanent deletes without explicit confirmation.",
     });
 
-    // One client per session: it holds the synced database, so repeated tool calls reuse it
-    // instead of re-downloading the whole history.
     const getClient = () => {
       if (!this._clientPromise) {
         this._clientPromise = (async () => {
@@ -85,17 +82,12 @@ export class ThingsMCP extends McpAgent {
       return this._clientPromise;
     };
 
-    // Closing a project closes its open to-dos in the same commit; say how many.
     const closedNote = (n) => (n === undefined ? "" : `, ${n} open to-do${n === 1 ? "" : "s"} closed with it`);
 
-    // Batches are one atomic commit: either every listed item was written, or the call fails and none were.
     const batchSummary = (result, noun) =>
       `Batch ${result.operation} committed atomically for ${result.count} ${noun} (all written together).\n` +
       result.items.map((item) => `- ${item.title || "Untitled"} (${item.id}): ${item.result}${closedNote(item.todosClosed)}`).join("\n");
 
-    // Read tools whose answer depends on what day it is take an optional IANA time zone, for a
-    // caller who is away from the configured one. It only changes how this one answer is read:
-    // writes keep the configured zone.
     const timezoneArg = z
       .string()
       .optional()
@@ -111,18 +103,12 @@ export class ThingsMCP extends McpAgent {
       ],
     });
 
-    // The list tools also feed the Things list MCP App. The text block is the same JSON as before,
-    // so hosts without MCP Apps support see no difference; structuredContent is what the view draws.
     const listResult = (view, title, todos, db) => ({
       ...textResult(todos),
       structuredContent: listStructured({ view, title, todos, today: db.today() }),
     });
 
     await registerThingsListApp(server, { baseUrl });
-
-    // ==========================================
-    // MCP RESOURCES (Subscribed Context)
-    // ==========================================
 
     server.resource(
       "today",
@@ -238,11 +224,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // ==========================================
-    // READ-ONLY TOOLS (readOnlyHint: true)
-    // ==========================================
-
-    // 1. things_get_today
     registerAppTool(
       server,
       "things_get_today",
@@ -267,7 +248,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 2. things_get_inbox
     registerAppTool(
       server,
       "things_get_inbox",
@@ -291,7 +271,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 3. things_get_upcoming
     registerAppTool(
       server,
       "things_get_upcoming",
@@ -319,7 +298,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 4. things_get_anytime
     registerAppTool(
       server,
       "things_get_anytime",
@@ -346,7 +324,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 5. things_get_someday
     registerAppTool(
       server,
       "things_get_someday",
@@ -370,7 +347,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 6. things_get_logbook
     server.registerTool(
       "things_get_logbook",
       {
@@ -398,7 +374,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 7. things_get_trash
     server.registerTool(
       "things_get_trash",
       {
@@ -420,7 +395,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 8. things_get_repeating_todos
     server.registerTool(
       "things_get_repeating_todos",
       {
@@ -442,7 +416,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 9. things_get_projects
     server.registerTool(
       "things_get_projects",
       {
@@ -467,7 +440,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 10. things_get_project
     registerAppTool(
       server,
       "things_get_project",
@@ -495,7 +467,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 11. things_get_areas
     server.registerTool(
       "things_get_areas",
       {
@@ -517,7 +488,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 12. things_get_tags
     server.registerTool(
       "things_get_tags",
       {
@@ -539,7 +509,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 13. things_get_todo
     server.registerTool(
       "things_get_todo",
       {
@@ -565,7 +534,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 14. things_search
     server.registerTool(
       "things_search",
       {
@@ -595,7 +563,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 15. things_get_account_info
     server.registerTool(
       "things_get_account_info",
       {
@@ -624,7 +591,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_get_daily_summary
     server.registerTool(
       "things_get_daily_summary",
       {
@@ -646,7 +612,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_get_deadlines
     server.registerTool(
       "things_get_deadlines",
       {
@@ -668,7 +633,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_export_markdown
     server.registerTool(
       "things_export_markdown",
       {
@@ -692,7 +656,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_get_deep_link
     server.registerTool(
       "things_get_deep_link",
       {
@@ -716,11 +679,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // ==========================================
-    // MUTATING / WRITE TOOLS (readOnlyHint: false)
-    // ==========================================
-
-    // 16. things_add_todo
     server.registerTool(
       "things_add_todo",
       {
@@ -781,7 +739,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_update_repeat
     server.registerTool(
       "things_update_repeat",
       {
@@ -817,7 +774,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 17. things_update_todo
     server.registerTool(
       "things_update_todo",
       {
@@ -868,7 +824,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 18. things_complete_todo
     server.registerTool(
       "things_complete_todo",
       {
@@ -892,7 +847,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 19. things_cancel_todo
     server.registerTool(
       "things_cancel_todo",
       {
@@ -916,7 +870,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 20. things_duplicate_todo
     server.registerTool(
       "things_duplicate_todo",
       {
@@ -940,7 +893,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 21. things_create_project
     server.registerTool(
       "things_create_project",
       {
@@ -969,7 +921,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 22. things_update_project
     server.registerTool(
       "things_update_project",
       {
@@ -1010,7 +961,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 23. things_create_heading
     server.registerTool(
       "things_create_heading",
       {
@@ -1035,7 +985,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 24. things_update_heading
     server.registerTool(
       "things_update_heading",
       {
@@ -1061,7 +1010,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 25. things_create_area
     server.registerTool(
       "things_create_area",
       {
@@ -1086,7 +1034,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 26. things_update_area
     server.registerTool(
       "things_update_area",
       {
@@ -1111,7 +1058,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 27. things_create_tag
     server.registerTool(
       "things_create_tag",
       {
@@ -1137,7 +1083,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 28. things_add_checklist_items
     server.registerTool(
       "things_add_checklist_items",
       {
@@ -1162,7 +1107,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 29. things_update_checklist_item
     server.registerTool(
       "things_update_checklist_item",
       {
@@ -1188,7 +1132,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 30. things_manage_maildrop
     server.registerTool(
       "things_manage_maildrop",
       {
@@ -1220,7 +1163,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_move_todo
     server.registerTool(
       "things_move_todo",
       {
@@ -1248,7 +1190,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_convert_todo_to_project
     server.registerTool(
       "things_convert_todo_to_project",
       {
@@ -1272,7 +1213,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_import_json
     server.registerTool(
       "things_import_json",
       {
@@ -1300,7 +1240,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_add_tags
     server.registerTool(
       "things_add_tags",
       {
@@ -1325,7 +1264,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // things_remove_tags
     server.registerTool(
       "things_remove_tags",
       {
@@ -1350,11 +1288,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // ==========================================
-    // DESTRUCTIVE WRITE TOOLS (destructiveHint: true)
-    // ==========================================
-
-    // 31. things_delete_todo
     server.registerTool(
       "things_delete_todo",
       {
@@ -1384,7 +1317,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 32. things_empty_trash
     server.registerTool(
       "things_empty_trash",
       {
@@ -1407,7 +1339,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 33. things_delete_checklist_item
     server.registerTool(
       "things_delete_checklist_item",
       {
@@ -1431,7 +1362,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 34. things_batch_update_todos
     server.registerTool(
       "things_batch_update_todos",
       {
@@ -1465,7 +1395,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 35. things_set_checklist
     server.registerTool(
       "things_set_checklist",
       {
@@ -1498,7 +1427,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 36. things_update_tag
     server.registerTool(
       "things_update_tag",
       {
@@ -1525,7 +1453,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 37. things_delete_tag
     server.registerTool(
       "things_delete_tag",
       {
@@ -1549,7 +1476,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 38. things_delete_area
     server.registerTool(
       "things_delete_area",
       {
@@ -1574,7 +1500,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 39. things_batch_update_projects
     server.registerTool(
       "things_batch_update_projects",
       {
@@ -1610,7 +1535,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 40. things_import_csv
     server.registerTool(
       "things_import_csv",
       {
@@ -1639,7 +1563,6 @@ export class ThingsMCP extends McpAgent {
       }
     );
 
-    // 41. things_get_project_stats
     server.registerTool(
       "things_get_project_stats",
       {
@@ -1662,8 +1585,6 @@ export class ThingsMCP extends McpAgent {
         return textResult(db.getProjectStats({ area }));
       }
     );
-
-    // ==========================================\n    // PROMPTS (Workflow Guides)\n    // ==========================================
 
     server.registerPrompt(
       "daily-planning",

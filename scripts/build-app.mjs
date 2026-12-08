@@ -1,7 +1,3 @@
-// Builds src/things-list-app.generated.js: the MCP App view as one self-contained HTML string.
-// Workers have no filesystem and the view's sandbox blocks external scripts, so the MCP Apps SDK
-// browser client is inlined into src/app/things-list.html at the /*__SDK__*/ marker.
-// Run `npm run build:app` after editing the view or upgrading @modelcontextprotocol/ext-apps.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -10,9 +6,6 @@ const sdkPath = fileURLToPath(new URL("node_modules/@modelcontextprotocol/ext-ap
 const htmlPath = fileURLToPath(new URL("src/app/things-list.html", root));
 const outPath = fileURLToPath(new URL("src/things-list-app.generated.js", root));
 
-// Each src/app/glyphs/*.svg becomes a <symbol id="gl-NAME"> in one hidden sprite. Ids inside a glyph
-// are prefixed so files cannot collide, and the black fill of template glyphs becomes currentColor
-// so CSS can tint them.
 export function buildSprite() {
   const dir = new URL("src/app/glyphs/", root);
   const symbols = readdirSync(dir).filter((f) => f.endsWith(".svg")).sort().map((file) => {
@@ -33,16 +26,12 @@ export function buildSprite() {
 
 export async function buildHtml() {
   let sdk = readFileSync(sdkPath, "utf8");
-  // The prebuilt bundle ends in one `export{a as App, ...}`. An inline script cannot be imported
-  // from, so turn that clause into a plain object the view destructures.
   const m = /export\s*\{([^}]*)\}\s*;?\s*$/.exec(sdk);
   if (!m) throw new Error("SDK bundle has no trailing export clause; update scripts/build-app.mjs");
   const pairs = m[1].split(",").map((p) => p.trim()).filter(Boolean).map((p) => {
     const [local, exported = local] = p.split(/\s+as\s+/);
     return `${JSON.stringify(exported)}:${local}`;
   });
-  // The bundle is already minified. Wrap it in a function so its top-level names cannot collide
-  // with the view's own.
   const code = `const __sdk=(()=>{\n${sdk.slice(0, m.index)}\nreturn {${pairs.join(",")}};\n})();`;
   // A script body must never contain a closing tag or an HTML comment opener.
   const safe = code.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");

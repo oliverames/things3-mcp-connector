@@ -20,9 +20,6 @@ const provider = new OAuthProvider({
   scopesSupported: ["read", "write"],
   resourceMetadata: CONNECTOR_RESOURCE_METADATA,
   allowPlainPKCE: false,
-  // Each time a grant gets a token, bring its stored credentials up to date: re-encrypt props
-  // still under the old key, and delete the second copy older grants kept in a Durable Object.
-  // A failure here must not block the token, and nothing about the credentials is logged.
   tokenExchangeCallback: async ({ props }) => {
     const workerEnv = currentEnv;
     if (!workerEnv) return;
@@ -45,10 +42,7 @@ export default {
     currentEnv = env;
     const url = new URL(request.url);
 
-    // Plain HTTP for the connector's own host goes to HTTPS (same path and query),
-    // so crawlers and Google's favicon service, which looks sites up by http://,
-    // never see a second copy of the site. The target host is the configured
-    // origin, never taken from the request.
+    // The target host is the configured origin, never taken from the request.
     const connectorHost = new URL(CONNECTOR_ORIGIN).host;
     if (url.protocol === "http:" && url.host === connectorHost) {
       return new Response(null, {
@@ -57,7 +51,6 @@ export default {
       });
     }
 
-    // Let ASSETS handle static files directly if present
     if (env.ASSETS && (
       url.pathname.endsWith(".png") ||
       url.pathname.endsWith(".ico") ||
@@ -68,8 +61,7 @@ export default {
       if (assetRes.status !== 404) {
         const headers = new Headers(assetRes.headers);
         headers.set("Access-Control-Allow-Origin", "*");
-        // These paths are not versioned, so none of them may be immutable: the
-        // icons changed in place on 2026-11-09. Crawler files change more often.
+        // These paths are not versioned, so none of them may be immutable.
         const crawlerFile = url.pathname.endsWith(".txt") || url.pathname.endsWith(".xml");
         headers.set("Cache-Control", crawlerFile ? "public, max-age=3600" : "public, max-age=86400");
         return new Response(assetRes.body, { status: assetRes.status, headers });

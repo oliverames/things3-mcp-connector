@@ -1,6 +1,3 @@
-// The Things list MCP App: resource registration, the sandbox domain, the text fallback, and the
-// payload the view draws. The Worker class cannot load under node, so tool wiring is checked by
-// registering the same helpers on a plain McpServer and by reading the source for the tool list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -23,7 +20,6 @@ async function connected(register) {
 }
 
 test("the Claude ui.domain is the first 32 hex of the SHA-256 of the MCP URL", async () => {
-  // Reference value from Claude's MCP Apps docs.
   assert.equal(await claudeUiDomain("https://example.com/mcp"), "c3d80a4ed901ee05b21755a88273b4a4.claudemcpcontent.com");
   assert.match(await claudeUiDomain("https://things3mcp.org/mcp"), /^[0-9a-f]{32}\.claudemcpcontent\.com$/);
 });

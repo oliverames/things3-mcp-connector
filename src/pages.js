@@ -105,18 +105,13 @@ const styles = `
   .footer a { color: var(--accent); text-decoration: none; }
 `;
 
-// Every value interpolated into a page goes through this: the client name comes from open client
-// registration, the consent id from the POST body, and error text can quote an upstream response.
 export function esc(value) {
   return String(value ?? "").replace(/[&<>"'`]/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-// No script may run on these pages, whatever ends up in them. Styles are inline; images are the
-// connector's own icons. form-action is left open on purpose: the login form's response redirects
-// to the OAuth client's redirect URI, and browsers apply form-action to that redirect too.
+// form-action is left open on purpose: browsers apply it to the login form's redirect to the OAuth client's redirect URI.
 export const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-// Headers for every response; HTML also gets the Content-Security-Policy.
 export function withSecurityHeaders(response) {
   const headers = new Headers(response.headers);
   headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");

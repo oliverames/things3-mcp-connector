@@ -1,5 +1,3 @@
-// Regression tests for the write-safety validator, the commit path, and the read path. Every fetch
-// is mocked: nothing here talks to Things Cloud.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -28,8 +26,6 @@ const today = () => dateToTimestamp(localDate(TZ));
 const day = (n) => dateToTimestamp(addDays(localDate(TZ), n));
 const refused = (body, db, pattern) => assert.throws(() => validateChangeMap(body, db), pattern);
 
-// --- fixtures -----------------------------------------------------------------------------------
-
 const todo = (id, p = {}) => ({ [id]: { t: 0, e: "Task6", p: { tt: "t", tp: 0, ss: 0, st: 1, tr: false, ...p } } });
 const project = (id, p = {}) => todo(id, { tp: 1, ...p });
 const heading = (id, projectId, p = {}) => todo(id, { tp: 2, pr: [projectId], ...p });
@@ -44,8 +40,6 @@ function dbOf(...maps) {
   return db;
 }
 
-// A mocked Things Cloud that serves `items` as its history. By default a commit succeeds and is
-// appended to the history; `onCommit(n, body)` can return a Response or throw instead.
 function cloud(items = [], { onCommit } = {}) {
   const history = [...items];
   const commits = [];
@@ -73,8 +67,6 @@ function cloud(items = [], { onCommit } = {}) {
   return { client, commits, calls, history };
 }
 
-// --- "no date" is null, never 0 -------------------------------------------------------------------
-
 test("a date or reminder of 0 is refused: no date must be null", () => {
   const id = generateUUID();
   for (const key of ["sr", "tir", "dd", "sp", "icsd", "ato"]) {
@@ -82,8 +74,6 @@ test("a date or reminder of 0 is refused: no date must be null", () => {
     assert.doesNotThrow(() => validateChangeMap({ [id]: { t: 1, e: "Task6", p: { [key]: null } } }));
   }
 });
-
-// --- entity names, keys, tombstones -----------------------------------------------------------------
 
 test("unknown entities, unknown keys, dropped undefined values, and partial creates are refused", () => {
   const id = generateUUID();
@@ -98,8 +88,6 @@ test("unknown entities, unknown keys, dropped undefined values, and partial crea
   refused({ [id]: create }, null, /create is missing xx/);
 });
 
-// --- notes ----------------------------------------------------------------------------------------
-
 test("a note must be a full text object whose ch is the CRC-32 of the UTF-8 text", () => {
   const id = generateUUID();
   const withNote = (nt) => ({ [id]: { t: 1, e: "Task6", p: { nt } } });
@@ -113,9 +101,7 @@ test("a note must be a full text object whose ch is the CRC-32 of the UTF-8 text
   refused(withNote({ ...noteObject("abc"), extra: 1 }), null, /nt must be exactly/);
 });
 
-// --- repeat rules ---------------------------------------------------------------------------------
-
-const START = 1794182400; // 2026-11-09 midnight UTC
+const START = 1794182400;
 const rrOf = (o) => ({ fu: 16, fa: 1, of: [{ dy: 0 }], tp: 0, ia: START, sr: START, rc: 0, ts: 0, rrv: 4, ed: 64092211200, ...o });
 const noEd = (o) => {
   const r = rrOf(o);
@@ -216,7 +202,7 @@ test("repeat rules: every malformed shape is rejected", () => {
     "yearly wdo without mo": m(yearly, (o) => (o.of = [{ wdo: 1, wd: 1 }])),
     "yearly wdo 6": m(yearly, (o) => (o.of = [{ wdo: 6, mo: 10, wd: 1 }])),
   };
-  assert.ok(Object.keys(bad).length >= 56); // the Swift suite's reject list, plus a few
+  assert.ok(Object.keys(bad).length >= 56);
   for (const [name, rr] of Object.entries(bad)) assert.notEqual(repeatRuleProblems(rr).length, 0, `${name} should be rejected`);
 });
 
@@ -227,8 +213,6 @@ test("a malformed rr in a commit is refused, a verified one is accepted", () => 
   refused(change(rrOf({ fu: 7 })), null, /rr fu must be/);
 });
 
-// --- checklist items ------------------------------------------------------------------------------
-
 test("checklist items must match the Things 3.24.2 shape and point at a live to-do", () => {
   const t = generateUUID();
   const db = dbOf(todo(t));
@@ -238,7 +222,6 @@ test("checklist items must match the Things 3.24.2 shape and point at a live to-
     return { [generateUUID()]: c };
   };
   assert.doesNotThrow(() => validateChangeMap(create(), db));
-  // Things writes a negative sort index too.
   assert.doesNotThrow(() => validateChangeMap(create({ ix: -518 }), db));
   refused(create({ ts: [t, generateUUID()] }), db, /exactly one parent/);
   refused(create({ ts: [] }), db, /exactly one parent/);
@@ -253,13 +236,10 @@ test("checklist items must match the Things 3.24.2 shape and point at a live to-
   refused(create({ ts: [project1] }), dbOf(todo(t), project(project1)), /existing, untrashed to-do/);
   const trashed = generateUUID();
   refused(create({ ts: [trashed] }), dbOf(todo(trashed, { tr: true })), /existing, untrashed to-do/);
-  // A to-do created in the same commit is a valid parent.
   const newTask = generateUUID();
   const c = buildChecklistCreate({ title: "s", task: newTask, now: 1794000000 });
   assert.doesNotThrow(() => validateChangeMap({ [newTask]: buildTaskCreate({ title: "x", timeZone: TZ }), [generateUUID()]: c }, db));
 });
-
-// --- references -----------------------------------------------------------------------------------
 
 test("references must point at live entities of the right type", () => {
   const [p, h, a, g, t, trashedProject, template] = Array.from({ length: 7 }, generateUUID);
@@ -271,9 +251,9 @@ test("references must point at live entities of the right type", () => {
   assert.doesNotThrow(() => validateChangeMap(upd(t, { pr: [p], tg: [g] }), db));
   assert.doesNotThrow(() => validateChangeMap(upd(t, { agr: [h] }), db));
   assert.doesNotThrow(() => validateChangeMap(upd(t, { ar: [a] }), db));
-  refused(upd(t, { pr: [t] }), db, /pr reference .* not an existing, untrashed project/); // to-do, not project
-  refused(upd(t, { pr: [h] }), db, /pr reference/); // heading, not project
-  refused(upd(t, { pr: [ghost] }), db, /pr reference/); // valid id that does not exist
+  refused(upd(t, { pr: [t] }), db, /pr reference .* not an existing, untrashed project/);
+  refused(upd(t, { pr: [h] }), db, /pr reference/);
+  refused(upd(t, { pr: [ghost] }), db, /pr reference/);
   refused(upd(t, { pr: [trashedProject] }), db, /pr reference/);
   refused(upd(t, { agr: [p] }), db, /agr reference/);
   refused(upd(t, { agr: [ghost] }), db, /agr reference/);
@@ -283,7 +263,6 @@ test("references must point at live entities of the right type", () => {
   refused(upd(t, { tg: [a] }), db, /tg reference/);
   refused(upd(t, { rt: [t] }), db, /rt reference/);
   refused(upd(t, { pr: [p, trashedProject] }), db, /at most one id/);
-  // A reference to something deleted in the same commit is dangling.
   refused({ ...upd(t, { pr: [p] }), [p]: { t: 2, e: "Task6", p: {} } }, db, /project .* still references deleted item|pr reference/);
   const parent = generateUUID();
   refused({ [parent]: { t: 1, e: "Tag4", p: { pn: [parent] } }, [g]: { t: 1, e: "Tag4", p: { pn: [g] } } }, dbOf(tag(g), tag(parent)), /existing tag other than itself/);
@@ -304,7 +283,6 @@ test("container rules: one parent, and a heading must belong to the project", ()
     dbOf(todo(t), todo(orphanHeading, { tp: 2 })),
     /does not belong to a project/
   );
-  // Headings: exactly one project, nothing else. Projects: no project or heading.
   const newHeading = generateUUID();
   const h = buildTaskCreate({ title: "h", type: 2, when: "anytime", project: p1, timeZone: TZ });
   assert.doesNotThrow(() => validateChangeMap({ [newHeading]: h }, db));
@@ -315,8 +293,6 @@ test("container rules: one parent, and a heading must belong to the project", ()
   refused({ [newHeading]: h }, db, /heading belongs to exactly one project/);
   refused({ [p2]: { t: 1, e: "Task6", p: { pr: [p1] } } }, db, /project cannot be inside a project/);
 });
-
-// --- st / sr / ss / sp ----------------------------------------------------------------------------
 
 test("start (st) must agree with the start date (sr)", () => {
   const t = generateUUID();
@@ -334,7 +310,6 @@ test("start (st) must agree with the start date (sr)", () => {
   refused(upd(t, { st: 2, sr: day(-4), tir: day(-4) }), db, /today or past, is inconsistent/);
   refused(upd(t, { st: 0, sr: day(0), tir: day(0) }), db, /Inbox to-do \(st 0\) cannot have a start date/);
   refused(upd(h, { st: 2 }), db, /heading must have st 1/);
-  // Merged state: touching only sr on a someday to-do is judged against its existing st.
   const someday = generateUUID();
   refused(upd(someday, { sr: day(0) }), dbOf(todo(someday, { st: 2 })), /today or past/);
 });
@@ -361,8 +336,6 @@ test("a stop date goes with completed or canceled items only", () => {
   refused(upd(open, { sp: 1794000000 }), db, /open item cannot have a stop date/);
   refused(upd(done, { ss: 0 }), db, /open item cannot have a stop date/);
 });
-
-// --- create / update / delete against what exists -----------------------------------------------------
 
 test("creates never overwrite, updates and deletes need an existing item of the same kind", () => {
   const [t, a] = [generateUUID(), generateUUID()];
@@ -391,11 +364,8 @@ test("deleting an item that others still reference is refused", () => {
   refused(del(h), db, /heading still references deleted item/);
   refused(del(g, "Tag4"), db, /tag list still references deleted item/);
   refused(del(tpl), db, /repeat template still references deleted item/);
-  // Repointing in the same commit makes it safe.
   assert.doesNotThrow(() => validateChangeMap({ ...del(g, "Tag4"), [tagged]: { t: 1, e: "Task6", p: { tg: [] } } }, db));
 });
-
-// --- repeating templates and occurrences -----------------------------------------------------------
 
 test("repeating templates and occurrences cannot be rescheduled or have their rule touched", () => {
   const [tpl, occ] = [generateUUID(), generateUUID()];
@@ -410,8 +380,6 @@ test("repeating templates and occurrences cannot be rescheduled or have their ru
     refused(upd(occ, props), db, /would change a repeating occurrence/);
   }
 });
-
-// --- client: container defaults and moves -------------------------------------------------------------
 
 test("a to-do created in a project defaults to Anytime, an unfiled one to the Inbox", async () => {
   const p = generateUUID();
@@ -432,8 +400,6 @@ test("moving an Inbox to-do into a project takes it out of the Inbox", async () 
   assert.equal(commits[0].body[t].p.st, 1);
 });
 
-// --- client: deletes cascade, imports leave the cache clean ---------------------------------------------
-
 test("deleting a tag strips it from the items that carry it in the same commit", async () => {
   const [g, t, a] = [generateUUID(), generateUUID(), generateUUID()];
   const { client, commits } = cloud([tag(g), todo(t, { tg: [g] }), { [a]: { t: 0, e: "Area3", p: { tt: "a", tg: [g], ix: 0 } } }]);
@@ -451,7 +417,6 @@ test("emptying the trash removes checklist items, headings, and the contents of 
   assert.deepEqual(Object.keys(commits[0].body).sort(), [p, h, t, c].sort());
   assert.ok(Object.values(commits[0].body).every((ch) => ch.t === 2));
 
-  // Things leaves tr false on the to-dos of a trashed project; they go with it, under a heading too.
   const [under, c2] = [generateUUID(), generateUUID()];
   const second = cloud([project(p, { tr: true }), heading(h, p), todo(live, { pr: [p] }), todo(under, { agr: [h] }), checklist(c2, under)]);
   const result = await second.client.emptyTrash();
@@ -459,7 +424,6 @@ test("emptying the trash removes checklist items, headings, and the contents of 
   assert.ok(Object.values(second.commits[0].body).every((ch) => ch.t === 2));
   assert.deepEqual(result, { purgedCount: 4, trashedCount: 1, containedCount: 3 });
 
-  // A project that is not in the Trash is never purged out from under its to-dos.
   const third = cloud([project(p), todo(live, { pr: [p] })]);
   await assert.rejects(third.client.deleteEntity(p, "project"), /still references deleted item/);
   assert.equal(third.commits.length, 0);
@@ -489,8 +453,6 @@ test("an import with a checklist item that has no title is refused", async () =>
   assert.equal(commits.length, 0);
 });
 
-// --- client: batch tools ---------------------------------------------------------------------------------
-
 test("batch tools are one atomic commit with per-item results, and name every bad id", async () => {
   const [a, b, p] = Array.from({ length: 3 }, generateUUID);
   const { client, commits } = cloud([todo(a, { tt: "A" }), todo(b, { tt: "B" }), project(p, { tt: "P" })]);
@@ -517,16 +479,14 @@ test("a batch that would write something unsafe writes nothing", async () => {
   const { client, commits } = cloud([todo(a), todo(tpl, { rr: rrOf({}), st: 2 })]);
   await assert.rejects(client.batchUpdateTodos([a, tpl], "complete"), /would change a repeating template/);
   await assert.rejects(client.batchUpdateTodos([a], "reschedule", { when: "someday" }).then(() => client.updateTodo(a, { reminderTime: "00:00" })), /00:00 cannot be stored/);
-  assert.equal(commits.length, 1); // only the valid reschedule above
+  assert.equal(commits.length, 1);
 });
-
-// --- commit path ------------------------------------------------------------------------------------------
 
 test("a 409 is retried with the real head and the same ids", async () => {
   const { client, commits } = cloud([], {
     onCommit: (n, body, history) => {
       if (n === 1) {
-        history.push({ [generateUUID()]: { t: 0, e: "Tag4", p: { tt: "from another device", ix: 0 } } }); // someone else committed
+        history.push({ [generateUUID()]: { t: 0, e: "Tag4", p: { tt: "from another device", ix: 0 } } });
         return new Response("conflict", { status: 409 });
       }
     },
@@ -556,7 +516,7 @@ test("a 4xx rejection says nothing was written and is not retried", async () => 
 test("a 5xx after the commit landed is recognised and not sent again, so a retry cannot duplicate a create", async () => {
   const { client, commits, history } = cloud([], {
     onCommit: (n, body, h) => {
-      h.push(body); // the server applied it, then failed to answer
+      h.push(body);
       return new Response("upstream error", { status: 502 });
     },
   });
@@ -582,7 +542,7 @@ test("a dropped connection with an unreadable history says the outcome is unknow
       calls++;
       throw new TypeError("fetch failed");
     }
-    if (calls > 0) return new Response("down", { status: 500 }); // history unreadable after the failure
+    if (calls > 0) return new Response("down", { status: 500 });
     return base.client.fetch(url, init);
   };
   const client = new ThingsCloudClient({ email: "a@b.c", password: "pw", historyKey: "KEY", timeZone: TZ, fetchImpl });
@@ -596,12 +556,11 @@ test("a stale-cache update is re-validated against the fresh head before a retry
   const { client, commits } = cloud([project(p), todo(t)], {
     onCommit: (n, body, history) => {
       if (n === 1) {
-        history.push({ [p]: { t: 2, e: "Task6", p: {} } }); // another device deleted the project
+        history.push({ [p]: { t: 2, e: "Task6", p: {} } });
         return new Response("conflict", { status: 409 });
       }
     },
   });
-  // The update is rebuilt against the fresh state, where the project no longer resolves.
   await assert.rejects(client.updateTodo(t, { project: p }), /No project found.*nothing was written/);
   assert.equal(commits.length, 1);
 });
@@ -634,8 +593,6 @@ test("a plain patch is resent unchanged after a conflict, and still re-validated
   assert.match(ok.commits[1].url, /ancestor-index=2/);
 });
 
-// --- read path --------------------------------------------------------------------------------------------
-
 test("history pagination advances by items received and an empty page before the head fails closed", async () => {
   const all = [1, 2, 3, 4, 5].map((n) => todo(generateUUID(), { tt: `task ${n}` }));
   const json = (data) => new Response(JSON.stringify(data));
@@ -647,7 +604,6 @@ test("history pagination advances by items received and an empty page before the
   const ok = new ThingsCloudClient({ email: "a@b.c", password: "pw", historyKey: "KEY", fetchImpl: mk(2) });
   assert.equal((await ok.syncDatabase()).tasks.size, 5);
 
-  // The server stops early: three items, then empty pages although the head is 5.
   const short = new ThingsCloudClient({ email: "a@b.c", password: "pw", historyKey: "KEY", fetchImpl: mk(3, all.slice(0, 3)) });
   await assert.rejects(short.syncDatabase(), /was empty although the server head is 5/);
   assert.equal(short._db, null);
@@ -676,7 +632,6 @@ test("a pull that fails part-way leaves the cached database as it was", async ()
   const fetchImpl = async (url) => {
     if (String(url).endsWith("/history/KEY")) return new Response(JSON.stringify({ "latest-server-index": head }));
     const start = Number(new URL(url).searchParams.get("start-index"));
-    // The first item is good and the second has an undecodable payload, so applying fails half-way.
     if (start === 0) return new Response(JSON.stringify({ items: [first] }));
     return new Response(JSON.stringify({ items: [second, { [generateUUID()]: { t: 0, e: "Task6", p: "garbage" } }] }));
   };
@@ -685,7 +640,7 @@ test("a pull that fails part-way leaves the cached database as it was", async ()
   head = 3;
   client.invalidateCache();
   await assert.rejects(client.syncDatabase());
-  assert.equal(client._db.tasks.size, 1); // "second" was not half-applied
+  assert.equal(client._db.tasks.size, 1);
   assert.equal(client._db.latestServerIndex, 1);
 });
 
@@ -712,13 +667,10 @@ test("Task7 items from Things 3.24 decode, and changes to them validate", async 
   assert.equal(db.entityOf(t), "Task6");
   await client.updateTodo(t, { title: "renamed" });
   assert.equal(commits[0].body[t].p.tt, "renamed");
-  // A Task7 template is still recognised as a template.
   const tpl = generateUUID();
   const withTemplate = cloud([seven(tpl, { rr: rrOf({}), st: 2 })]);
   await assert.rejects(withTemplate.client.updateTodo(tpl, { when: "today" }), /would change a repeating template/);
 });
-
-// --- audit 2026-11-09: destructive tools, kinds, cycles, recovery --------------------------------------
 
 test("permanent deletes only tombstone the kind of item the tool names", async () => {
   const [t, c, p, h, a, g] = Array.from({ length: 6 }, generateUUID);
@@ -778,12 +730,10 @@ test("after a 5xx, another client's edit to the same item is not counted as our 
     },
   });
   await client.updateTodo(t, { status: "completed" });
-  assert.equal(commits.length, 2); // ours had not landed, so it was sent again
+  assert.equal(commits.length, 2);
   assert.equal(history.at(-1)[t].p.ss, 3);
   assert.equal((await client.syncDatabase()).tasks.get(t).status, 3);
 });
-
-// --- audit 2026-11-09: dates, reminders, containers, text ------------------------------------------------
 
 test("a date that is not in the calendar is refused, not rolled forward", async () => {
   assert.throws(() => dateToTimestamp("2027-02-31"), /does not exist/);
@@ -809,7 +759,6 @@ test("moving a to-do to Someday, Anytime, or the Inbox clears its reminder; a da
   assert.ok(!("ato" in commits.at(-1).body[t].p));
   await client.batchUpdateTodos([t], "reschedule", { when: "someday" });
   assert.equal(commits.at(-1).body[t].p.ato, null);
-  // The state itself is refused whichever key the patch carries.
   const db = dbOf(todo(t, { sr: day(0), tir: day(0), ato: 32400 }));
   refused({ [t]: { t: 1, e: "Task6", p: { st: 2, sr: null, tir: null } } }, db, /reminder time needs a start date/);
 });
@@ -855,7 +804,6 @@ test("a heading given with a project must belong to it, and the to-do is filed u
   await assert.rejects(client.createTodo({ title: "x", project: "A", heading: "Later" }), /belongs to another project/);
   assert.equal(commits.length, 1);
 
-  // "Backlog" exists in both projects; the project says which one is meant.
   const made = await client.createTodo({ title: "x", project: "A", heading: "backlog" });
   assert.deepEqual([commits[1].body[made.id].p.agr, commits[1].body[made.id].p.pr], [[ha], []]);
   const imported = await client.importJson([{ type: "to-do", attributes: { title: "row", list: "B", heading: "Backlog" } }]);
@@ -885,8 +833,6 @@ test("a lone surrogate is refused in every text field, not only task titles", as
   await client.createTodo({ title: "ok", notes: "whole 😀", checklist: ["fine 😀"] });
   assert.equal(commits.length, 1);
 });
-
-// --- audit 2026-11-09: read side ------------------------------------------------------------------------
 
 test("Today is what Things shows: arrived start dates at st 1 or 2, due and overdue deadlines, live containers only", () => {
   const [trashedP, doneP, trashedH, liveP] = Array.from({ length: 4 }, generateUUID);
@@ -988,13 +934,10 @@ test("lookups by title prefer live items, and list filters match names as writes
 test("Logbook since and until are calendar days in the connector's time zone", () => {
   const at = (iso) => Date.parse(iso) / 1000;
   const done = (tt, iso) => todo(generateUUID(), { tt, ss: 3, sp: at(iso) });
-  // 8 pm Eastern on Nov 8 is already Nov 9 in UTC; 9 pm Eastern on Nov 9 is Nov 10 in UTC.
   const db = dbOf(done("evening of the 8th", "2026-11-09T01:00:00Z"), done("evening of the 9th", "2026-11-10T02:00:00Z"));
   assert.deepEqual(db.getLogbook({ since: "2026-11-09", until: "2026-11-09" }).map((t) => t.title), ["evening of the 9th"]);
   assert.deepEqual(db.getLogbook({ since: "2026-11-09T00:00:00Z", until: "2026-11-09T23:59:59Z" }).map((t) => t.title), ["evening of the 8th"]);
 });
-
-// --- audit 2026-11-09: smaller write defects ---------------------------------------------------------------
 
 test("import_json updates: repeated ids are merged, and checklist, reminder, and add-tags are applied", async () => {
   const [t, c, g1, g2] = Array.from({ length: 4 }, generateUUID);
@@ -1028,7 +971,7 @@ test("a tag title that already exists is refused, and a duplicate keeps checklis
   ]);
   await assert.rejects(client.createTag({ title: "work" }), /already exists/);
   assert.equal(commits.length, 0);
-  await client.updateTag(g, { title: "WORK" }); // renaming a tag to its own name in another case is fine
+  await client.updateTag(g, { title: "WORK" });
   await client.duplicateTodo(t);
   const items = Object.values(commits[1].body).filter((ch) => ch.e === "ChecklistItem3");
   assert.deepEqual(items.map((ch) => [ch.p.tt, ch.p.ss, ch.p.sp === null]), [["done", 3, false], ["open", 0, true]]);
@@ -1040,8 +983,6 @@ test("a project batch with nothing to set is refused instead of reported as upda
   await assert.rejects(client.batchUpdateProjects([p], "set_dates"), /needs when, deadline/);
   assert.equal(commits.length, 0);
 });
-
-// --- audit 2026-11-09: login pages and tool output ------------------------------------------------------
 
 test("login and error pages escape every interpolated value and are served with a script-blocking CSP", async () => {
   const attack = `"><script>alert(1)</script><img src=x onerror='x'>`;
@@ -1074,8 +1015,6 @@ test("things_get_account_info does not return the history key", () => {
   assert.ok(!/historyKey/i.test(tool));
 });
 
-// --- creating repeating to-dos ----------------------------------------------------------------------
-
 const nextDay = (n) => addDays(localDate(TZ), n);
 
 test("a new repeating template must have the exact shape Things writes for one", () => {
@@ -1099,7 +1038,6 @@ test("a new repeating template must have the exact shape Things writes for one",
   refused(make({ tir: null }), db, /tir, icsd, and rr\.sr on the same first day/);
   refused(make({ icsd: day(4) }), db, /tir, icsd, and rr\.sr on the same first day/);
   refused(make({ tir: day(4), icsd: day(4) }), db, /tir, icsd, and rr\.sr on the same first day/);
-  // A first day before today is refused once the database is known.
   const past = { [generateUUID()]: buildRepeatingTaskCreate({ title: "Stretch", repeat: { frequency: "daily" }, start: nextDay(-2) }) };
   refused(past, db, /cannot start before today/);
 });
@@ -1131,7 +1069,7 @@ test("things_add_todo with repeat: writes one template and reads it back as repe
     JSON.stringify({ fu: 256, fa: 2, of: [{ wd: new Date(ts * 1000).getUTCDay() }], tp: 0, ia: ts, sr: ts, rc: 0, ts: 0, rrv: 4, ed: dateToTimestamp(ends) })
   );
   assert.deepEqual(repeatRuleProblems(p.rr), []);
-  assert.equal(Object.keys(commits[0].body).length, 2); // the template and its checklist item, no occurrences
+  assert.equal(Object.keys(commits[0].body).length, 2);
 
   assert.equal(result.repeating, true);
   assert.equal(result.when, "repeating");
@@ -1189,16 +1127,11 @@ test("tool descriptions point at things_update_repeat for editing, pausing, and 
   }
 });
 
-// --- password encoding ------------------------------------------------------------------------------
-
 test("encodePassword escapes once, exactly as the Swift client does", () => {
   assert.equal(ThingsCloudClient.encodePassword("p@ss w!rd*'()~"), "p%40ss%20w%21rd%2A%27%28%29~");
   assert.equal(ThingsCloudClient.encodePassword("100%"), "100%25");
 });
 
-// --- closing a project closes its open to-dos -------------------------------------------------------
-
-// A project with a heading, a trashed heading, and one to-do of every kind the close must tell apart.
 function projectFixture() {
   const ids = Object.fromEntries(
     ["proj", "head", "deadHead", "open", "underHead", "done", "canceled", "trashed", "underDeadHead", "template", "elsewhere"].map((k) => [k, generateUUID()])
@@ -1285,11 +1218,6 @@ test("an import_json update that closes a project closes its to-dos, one change 
   assert.equal(result.items.find((i) => i.id === ids.proj).todosClosed, 2);
 });
 
-// --- editing, pausing, and stopping a repeat (shapes sampled from Things 3.24.2 on 2026-11-09) ----------
-
-// The sampled history: project, today's occurrence, and the daily template whose next day is
-// 2026-11-10. The clock is set to the moment of each sampled write, so dates and md compare exactly
-// (to the millisecond; the samples carry microseconds).
 const S = {
   project: "XN4eGArARmEF2vzS84p12i",
   occurrence: "7FxH2V7SdsAwEvq59evaxb",
@@ -1323,7 +1251,6 @@ const ms = (seconds) => Math.round(seconds * 1000) / 1000;
 test("things_update_repeat rule: writes md and the new rr on the template, exactly as sampled", async (t) => {
   at(t, 1794274921.023453);
   const { client, commits } = cloud(sampledHistory());
-  // An occurrence id resolves to its template through rt.
   const result = await client.updateRepeat(S.occurrence, { action: "rule", repeat: { frequency: "weekly", weekdays: ["tue"] } });
   assert.equal(commits.length, 1);
   assert.deepEqual(commits[0].body, {
@@ -1336,15 +1263,11 @@ test("things_update_repeat rule: writes md and the new rr on the template, exact
   assert.deepEqual([result.id, result.repeatRule, result.nextOccurrence], [S.template, "Every week on Tuesday", "2026-11-10"]);
   const read = (await client.syncDatabase()).getTask(S.template);
   assert.deepEqual([read.repeatRule, read.repeat.nextOccurrence, read.repeat.paused], ["Every week on Tuesday", "2026-11-10", false]);
-  // repeat.starts may name the unchanged next day.
   await client.updateRepeat(S.template, { action: "rule", repeat: { frequency: "daily", starts: "2026-11-10" } });
   assert.deepEqual(Object.keys(commits[1].body[S.template].p).sort(), ["md", "rr"]);
   assert.deepEqual([commits[1].body[S.template].p.rr.ia, commits[1].body[S.template].p.rr.sr], [S.nov10, S.nov9]);
 });
 
-// Second sampling session: a daily template (created by the connector) whose next day is
-// 2026-11-10, changed to weekly on Friday in the app. The app also rewrote ti, which is incidental
-// and not written here.
 const MOVE_TEMPLATE = "QWDpWqkzjS5Tny3BX2js2X";
 const SAMPLED_MOVE = JSON.parse(
   '{"ti":-543,"rr":{"of":[{"wd":5}],"rrv":4,"tp":0,"ts":0,"fu":256,"ia":1794268800,"fa":1,"sr":1794182400,"rc":0,"ed":64092211200},"md":1794276589.185753,"icsd":1794528000,"tir":1794528000}'
@@ -1367,14 +1290,12 @@ test("things_update_repeat rule: a rule that moves the next day writes md, rr, t
   const read = (await client.syncDatabase()).getTask(MOVE_TEMPLATE);
   assert.deepEqual([read.repeatRule, read.repeat.nextOccurrence], ["Every week on Friday", "2026-11-13"]);
 
-  // repeat.starts names a later day the rule falls on, even when the rule also falls on the current one.
   const later = cloud(moveHistory());
   const r2 = await later.client.updateRepeat(MOVE_TEMPLATE, { action: "rule", repeat: { frequency: "daily", starts: "2026-11-12" } });
   const p2 = later.commits[0].body[MOVE_TEMPLATE].p;
   assert.deepEqual(Object.keys(p2).sort(), ["icsd", "md", "rr", "tir"]);
   assert.deepEqual([p2.tir, p2.icsd, p2.rr.ia, p2.rr.sr, r2.nextOccurrence], [1794441600, 1794441600, S.nov10, S.nov9, "2026-11-12"]);
 
-  // A next day left in the past moves to the first matching day counted from today (2026-11-09), not from it.
   const nov3 = 1793664000;
   const stale = cloud(moveHistory({ tir: nov3, icsd: nov3 }));
   const r3 = await stale.client.updateRepeat(MOVE_TEMPLATE, { action: "rule", repeat: { frequency: "weekly", weekdays: ["wed", "sat"] } });
@@ -1384,7 +1305,6 @@ test("things_update_repeat rule: a rule that moves the next day writes md, rr, t
   await assert.rejects(stale2.client.updateRepeat(MOVE_TEMPLATE, { action: "rule", repeat: { frequency: "daily", starts: "2026-11-05" } }), /repeat\.starts \(2026-11-05\) is in the past/);
   assert.equal(stale2.commits.length, 0);
 
-  // The validator accepts exactly the sampled move and refuses each near miss.
   const db = await cloud(moveHistory()).client.syncDatabase();
   const upd = (p) => ({ [MOVE_TEMPLATE]: { t: 1, e: "Task6", p } });
   const good = { ...sampled, md: 1794276589.186 };
@@ -1430,7 +1350,6 @@ test("things_update_repeat rule: unsampled cases are refused with nothing writte
   await no(S.project, { action: "pause" }, /is a project, not a to-do/);
   assert.equal(commits.length, 0);
 
-  // A paused template, an after-completion rule, and a plain to-do.
   const plain = generateUUID();
   const paused = cloud([...sampledHistory({ icp: true }), { [plain]: buildTaskCreate({ title: "plain", timeZone: TZ }) }]);
   await assert.rejects(paused.client.updateRepeat(S.template, rule({ frequency: "weekly", weekdays: ["tue"] })), /is paused.*Resume it first/);
@@ -1439,7 +1358,6 @@ test("things_update_repeat rule: unsampled cases are refused with nothing writte
   await assert.rejects(after.client.updateRepeat(S.template, rule({ frequency: "daily" })), /not a plain fixed-schedule rule/);
   assert.equal(paused.commits.length + after.commits.length, 0);
 
-  // The validator holds the same line for any other writer.
   const db = await client.syncDatabase();
   const upd = (p) => ({ [S.template]: { t: 1, e: "Task6", p } });
   const rr = { of: [{ wd: 2 }], rrv: 4, tp: 0, ts: 0, fu: 256, ia: S.nov10, fa: 1, sr: S.nov9, rc: 0, ed: 64092211200 };
@@ -1465,7 +1383,6 @@ test("things_update_repeat pause and resume: write icp and md on the template, e
   const db = await client.syncDatabase();
   assert.equal(db.getTask(S.template).repeat.paused, true);
   assert.equal(db.getRepeatingTodos()[0].repeat.paused, true);
-  // Pausing a paused repeat writes nothing.
   assert.deepEqual((await client.updateRepeat(S.occurrence, { action: "pause" })).changed, false);
   assert.equal(commits.length, 1);
 
@@ -1477,7 +1394,6 @@ test("things_update_repeat pause and resume: write icp and md on the template, e
   assert.equal(commits.length, 2);
 });
 
-// The sampled create, verbatim, with cd left to the clock.
 const SAMPLED_STOP_CREATE = JSON.parse(
   '{"tp":0,"sr":1794268800,"dds":null,"rt":[],"rmd":null,"ss":0,"tr":false,"dl":[],"icp":false,"st":2,"ar":[],"tt":"Repeat edit sample","do":0,"lai":null,"tir":1794268800,"tg":[],"agr":[],"ix":0,"cd":1794274999.166278,"lt":true,"icc":0,"ti":0,"md":null,"dd":null,"ato":null,"nt":{"_t":"tx","ch":0,"v":"","t":1},"icsd":null,"pr":["XN4eGArARmEF2vzS84p12i"],"rp":null,"acrd":null,"sp":null,"sb":0,"rr":null,"xx":{"sn":{},"_t":"oo"}}'
 );
@@ -1578,7 +1494,6 @@ test("things_update_repeat stop: unsampled cases are refused, and the validator 
   bad({ sr: 1794355200, tir: 1794355200 }, /must be on the template's next day/);
 });
 
-// Second sampling session: Stop on a template with notes, one tag, and two checklist items.
 const B = {
   project: "JVH7o2GV7gnw7YsLPKuCZP",
   tag: "H96sVJwE7VJveAnv7itmux",
@@ -1650,7 +1565,6 @@ test("things_update_repeat stop: notes, tags, and checklist items go to the new 
   assert.deepEqual(db.resolveChecklistItems(newTodo).map((c) => [c.title, c.status]), [["One", "open"], ["Two", "open"]]);
   assert.deepEqual(db.checklistItemsFor(B.template), []);
 
-  // Status and stop date are carried over, and ix counts from 0 in the template's order.
   const other = cloud(stopHistoryB({ one: { ix: 9 }, two: { ix: 4, ss: 3, sp: 1794270000 } }));
   await other.client.updateRepeat(B.occurrence, { action: "stop" });
   const [, first, second] = Object.values(other.commits[0].body);
@@ -1658,7 +1572,6 @@ test("things_update_repeat stop: notes, tags, and checklist items go to the new 
   assert.deepEqual([second.p.tt, second.p.ix, second.p.ss, second.p.sp], ["One", 1, 0, null]);
   assert.deepEqual([first.p.lt, first.p.md, first.p.cd], [true, null, cd]);
 
-  // The validator accepts exactly this commit and refuses each near miss.
   const before = await cloud(stopHistoryB()).client.syncDatabase();
   assert.doesNotThrow(() => validateChangeMap(body, before));
   const withChange = (id, p) => ({ ...body, [id]: { ...body[id], p: { ...body[id].p, ...p } } });
@@ -1678,16 +1591,12 @@ test("things_update_repeat stop: notes, tags, and checklist items go to the new 
   refused(without(B.one), before, /parent task still references deleted item/);
   refused(withChange(newTodo, { nt: { ...SAMPLED_STOP_B.nt, ch: 0 } }), before, /is not the CRC-32 of the text/);
   refused(withChange(newTodo, { tg: [generateUUID()] }), before, /is not an existing tag/);
-  // The shape belongs to a stop only: an ordinary new checklist item cannot have lt true or md null.
   const plain = buildChecklistCreate({ title: "step", task: B.occurrence, now: cd });
   assert.doesNotThrow(() => validateChangeMap({ [generateUUID()]: plain }, before));
   refused({ [generateUUID()]: { ...plain, p: { ...plain.p, md: null } } }, before, stopItem);
   refused({ [generateUUID()]: { ...plain, p: { ...plain.p, lt: true } } }, before, stopItem);
 });
 
-// --- hardening 2026-11-09: rebuild after a conflict, batch fields, closed projects, credentials, time zone ---
-
-// A cloud whose first commit is answered 409 after `other` (a change map from another client) landed.
 const conflictOnce = (items, other) =>
   cloud(items, {
     onCommit: (n, body, history) => {
@@ -1704,15 +1613,14 @@ test("adding or removing a tag after a conflict keeps the tag another client add
 
   const add = conflictOnce(items, theirs);
   await add.client.addTagsToTask(t, [c]);
-  assert.deepEqual(add.commits[0].body[t].p.tg, [a, c]); // built from the stale read
-  assert.deepEqual(add.commits[1].body[t].p.tg, [a, b, c]); // rebuilt: b is kept
+  assert.deepEqual(add.commits[0].body[t].p.tg, [a, c]);
+  assert.deepEqual(add.commits[1].body[t].p.tg, [a, b, c]);
   assert.deepEqual((await add.client.syncDatabase()).tasks.get(t).tags, [a, b, c]);
 
   const remove = conflictOnce(items, theirs);
   await remove.client.removeTagsFromTask(t, [a]);
   assert.deepEqual(remove.commits[1].body[t].p.tg, [b]);
 
-  // import_json add-tags and append-notes are the same read-modify-write.
   const imp = conflictOnce(items, { [t]: { t: 1, e: "Task6", p: { tg: [a, b], nt: noteObject("theirs. "), md: 1794000000.5 } } });
   await imp.client.importJson([{ type: "to-do", operation: "update", id: t, attributes: { "add-tags": [c], "append-notes": "ours" } }]);
   assert.deepEqual(imp.commits[1].body[t].p.tg, [a, b, c]);
@@ -1738,11 +1646,10 @@ test("checklist items added after a conflict go after the item another client ad
   const created = await add.client.addChecklistItems(t, ["x", "y"]);
   const ids = created.map((c) => c.id);
   assert.deepEqual(Object.keys(add.commits[0].body), ids);
-  assert.deepEqual(Object.keys(add.commits[1].body), ids); // a retry never mints a second set
+  assert.deepEqual(Object.keys(add.commits[1].body), ids);
   assert.deepEqual(ids.map((id) => add.commits[0].body[id].p.ix), [1, 2]);
   assert.deepEqual(ids.map((id) => add.commits[1].body[id].p.ix), [2, 3]);
 
-  // Replacing the checklist tombstones the item that arrived in between as well.
   const set = conflictOnce([todo(t), first], theirs);
   await set.client.setChecklist(t, ["only"]);
   assert.ok(!(c2 in set.commits[0].body));
@@ -1790,7 +1697,6 @@ test("a batch field the operation does not use is an error that names it, with n
   await assert.rejects(client.batchUpdateTodos([t], "archive"), /Unknown to-do batch operation "archive"/);
   assert.equal(commits.length, 0);
 
-  // Fields that belong to the operation are written; absent ones (undefined, null) are not an error.
   await client.batchUpdateTodos([t], "reschedule", { when: "someday", deadline: undefined, completionDate: null });
   await client.batchUpdateProjects([p], "set_area", { area: a });
   assert.equal(commits.length, 2);
@@ -1829,11 +1735,9 @@ test("stored credentials: HKDF round trip, and a record encrypted the old way is
   const sealed = await encryptJson(creds, secret);
   assert.deepEqual(await decryptJson(sealed, secret), creds);
   assert.deepEqual(await decryptJsonDetailed(sealed, secret), { data: creds, legacy: false });
-  assert.notEqual(await encryptJson(creds, secret), sealed); // a fresh IV every time
+  assert.notEqual(await encryptJson(creds, secret), sealed);
   assert.ok(!sealed.includes("p\u00e4ss"));
 
-  // The old key was the first 32 characters of the secret, so a secret sharing that prefix opened
-  // old records. The derived key uses the whole secret.
   const samePrefix = secret.slice(0, 32) + "-but-different";
   const old = await encryptJsonLegacy(creds, secret);
   assert.deepEqual(await decryptJsonDetailed(old, secret), { data: creds, legacy: true });
@@ -1842,7 +1746,6 @@ test("stored credentials: HKDF round trip, and a record encrypted the old way is
   await assert.rejects(decryptJson(sealed, "another secret"), (err) => !err.message.includes("KEY") && /re-authenticate/.test(err.message));
   await assert.rejects(encryptJson(creds, undefined), /DATA_ENCRYPTION_KEY is not set/);
 
-  // The Durable Object record is rewritten under the derived key on its first read.
   const map = new Map([["credentials", old]]);
   const storage = { get: async (k) => map.get(k), put: async (k, v) => void map.set(k, v) };
   assert.deepEqual(await readStoredCredentials(storage, secret), creds);
@@ -1864,8 +1767,8 @@ test("a grant's props are upgraded when it gets a token: re-encrypted, and the s
   assert.deepEqual(await decryptJsonDetailed(next.encryptedCredentials, secret), { data: creds, legacy: false });
   assert.equal(next.email, "a@b.c");
 
-  assert.equal(await upgradeGrantProps(next, secret, clear), null); // already current: nothing to do
-  assert.equal(await upgradeGrantProps({ grantId: "g-2" }, secret, clear), null); // the copy is the only one: kept
+  assert.equal(await upgradeGrantProps(next, secret, clear), null);
+  assert.equal(await upgradeGrantProps({ grantId: "g-2" }, secret, clear), null);
   assert.equal(await upgradeGrantProps({ grantId: "g-3", encryptedCredentials: await encryptJson({ email: "a@b.c" }, secret) }, secret, clear), null);
   assert.deepEqual(cleared, ["g-1"]);
 });
@@ -1896,19 +1799,16 @@ test("sign-in checks the OAuth request before the password reaches Things Cloud,
         return { redirectTo: "https://client.example/callback?code=abc" };
       },
     },
-    // No OAUTH_CREDENTIALS binding: a write to the per-grant store would throw.
   };
   const post = (fields) =>
     ThingsHandler.request("/authorize/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() }, env, { waitUntil() {}, passThroughOnException() {} });
 
-  // No consent record and no valid authorization request: refused without asking Things Cloud.
   const refusedRes = await post({ email: "a@b.c", password: "guess", consentId: "nope", oauthParams: encodeURIComponent(JSON.stringify({ client_id: "x" })) });
   assert.equal(refusedRes.status, 400);
   assert.match(await refusedRes.text(), /Authorization request expired or invalid/);
   assert.equal(thingsCalls.length, 0);
   assert.equal(completed.length, 0);
 
-  // A pending consent record: the password is checked, and the grant carries the only copy.
   kv.set("consent:c-1", JSON.stringify({ clientId: "client-1", scope: ["read", "write"] }));
   const okRes = await post({ email: "a@b.c", password: "right", consentId: "c-1" });
   assert.equal(okRes.status, 302);
@@ -1920,7 +1820,7 @@ test("sign-in checks the OAuth request before the password reaches Things Cloud,
 });
 
 test("date-dependent reads can be asked in another time zone; the database and writes keep the configured one", () => {
-  const [east, west] = ["Pacific/Kiritimati", "Pacific/Pago_Pago"]; // UTC+14 and UTC-11: never the same calendar day
+  const [east, west] = ["Pacific/Kiritimati", "Pacific/Pago_Pago"];
   const eastDay = localDate(east);
   const westDay = localDate(west);
   assert.equal(addDays(westDay, 1), eastDay);
@@ -1948,11 +1848,10 @@ test("date-dependent reads can be asked in another time zone; the database and w
   assert.deepEqual(titles(inWest.getLogbook({ since: eastDay, until: eastDay })), []);
   assert.deepEqual(titles(inWest.getLogbook({ since: westDay, until: westDay })), ["finished just now"]);
 
-  assert.equal(db.timeZone, TZ); // the shared database is not changed by a read in another zone
+  assert.equal(db.timeZone, TZ);
   assert.equal(db.today(), localDate(TZ));
   for (const bad of ["Mars/Olympus", "", "EST5", 5]) assert.throws(() => db.inTimeZone(bad), /is not a time zone this server knows/);
 
-  // Only the five date-dependent read tools take the argument.
   const src = readFileSync(new URL("../src/things-mcp.js", import.meta.url), "utf8");
   assert.equal(src.match(/timezone: timezoneArg/g).length, 5);
   for (const tool of ["things_get_today", "things_get_upcoming", "things_get_logbook", "things_get_daily_summary", "things_get_deadlines"]) {
@@ -2001,14 +1900,12 @@ test("an import that creates a finished project creates its open to-dos with the
   assert.deepEqual([byTitle.Part.p.ss, byTitle.Part.p.sp], [0, null]);
   assert.deepEqual([byTitle.elsewhere.p.ss, byTitle.elsewhere.p.sp], [0, null]);
   assert.equal(byTitle.step.p.ss, 0);
-  // A to-do closed with its project is written with the keys of a to-do created completed.
   assert.deepEqual(Object.keys(byTitle.open.p).sort(), Object.keys(byTitle["done earlier"].p).sort());
   assert.equal(result.todosClosedWithProject, 3);
   assert.equal(result.items[0].todosClosed, 3);
   assert.equal(result.todosCreated, 6);
   assert.ok(!("todosClosed" in result.items[1]));
 
-  // A canceled project with no completion date: its to-dos are canceled with the project's own stop date.
   const out = await client.importJson([
     { type: "project", attributes: { title: "Dropped", canceled: true, items: [{ type: "to-do", attributes: { title: "a" } }, { type: "to-do", attributes: { title: "b", completed: true } }] } },
   ]);
@@ -2020,7 +1917,6 @@ test("an import that creates a finished project creates its open to-dos with the
   assert.equal(out.todosClosedWithProject, 1);
   assert.equal(out.items[0].todosClosed, 1);
 
-  // An open project closes nothing, and a project that already existed closed still refuses.
   const open = await client.importJson([{ type: "project", attributes: { title: "Live", items: [{ type: "to-do", attributes: { title: "c" } }] } }]);
   assert.equal(open.todosClosedWithProject, 0);
   assert.ok(!("todosClosed" in open.items[0]));

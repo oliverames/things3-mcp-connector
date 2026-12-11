@@ -18,7 +18,7 @@
     "hono": "^4.13.5"
   },
   "devDependencies": {
-    "wrangler": "4.158.0"
+    "wrangler": "4.171.1"
   },
   "overrides": {
     "ws": "8.23.0"

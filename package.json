@@ -16,7 +16,7 @@
     "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "agents": "~0.28.1",
-    "hono": "^4.13.5"
+    "hono": "^5.0.0"
   },
   "devDependencies": {
     "wrangler": "4.158.0"

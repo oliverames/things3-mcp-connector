@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "~0.10.3",
-    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "agents": "~0.28.1",
     "hono": "^4.13.5"

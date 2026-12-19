@@ -4,6 +4,6 @@ Failure in this repo means broken Things 3 MCP connector or Cloudflare Worker au
 
 - Every claim about behavior needs a file path and line number as evidence.
 - If a bug is part of a pattern, name the pattern so every call site gets fixed.
-- Check auth checks and dry-run/error handling on all mutating MCP endpoints.
+- There is no dry-run mode. On mutating MCP tools, check the OAuth checks, error handling, and that destructive tools keep the explicit-confirmation guidance in the server instructions (`src/things-mcp.js:57`).
 - Skip lockfiles and anything `npm test` already checks.
 - Style and naming are a Nit. Report five of those at most.

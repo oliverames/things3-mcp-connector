@@ -7,6 +7,8 @@ description: Run targeted local verification for things3-mcp-connector changes. 
 
 Run only the checks that cover what changed, then report them.
 
+Before opening a PR, run `bash scripts/check.sh` from the repo root; it is the pre-PR gate and the cloud Stop hook runs it too.
+
 ## Steps
 
 1. Run the tests and confirm the Worker bundles without deploying:

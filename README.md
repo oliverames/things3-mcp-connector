@@ -1,6 +1,8 @@
 # Things 3 MCP Connector
 
-A hosted OAuth remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io) connector for Cultured Code's **Things 3**, deployed on Cloudflare Workers ([things3mcp.org](https://things3mcp.org)).
+A hosted OAuth remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io) connector for Cultured Code's **Things 3**, built to run on Cloudflare Workers.
+
+> **Retired:** This project is no longer maintained. The hosted instance at things3mcp.org was shut down in November 2026. The code stays available under the MIT License for anyone who wants to deploy their own copy.
 
 This connector talks directly to Things Cloud using its native wire format (`Task6`, `Area3`, `Tag4`, `ChecklistItem3`, schema 301) to read tasks and commit changes atomically via Things Cloud sync.
 

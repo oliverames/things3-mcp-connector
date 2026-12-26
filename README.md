@@ -4,7 +4,7 @@
 
 <h1 align="center">Things 3 MCP Connector</h1>
 
-> **Archived.** This project is no longer maintained. The hosted instance at things3mcp.org was shut down in November 2026. The code stays available under the MIT License for anyone who wants to deploy their own copy.
+> **Archived.** I stopped using Things as my task manager in November 2026, so I'm not maintaining this. The hosted instance at things3mcp.org was shut down that month. The code stays available under the MIT License for anyone who wants to deploy their own copy.
 
 <p align="center">
   <strong>Let an AI assistant read and change your Things 3 to-dos</strong>

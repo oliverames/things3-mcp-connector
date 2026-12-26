@@ -1,30 +1,52 @@
-# Things 3 MCP Connector
+<p align="center">
+  <img src="public/icon-512.png" width="96" height="96" alt="Things 3 MCP Connector">
+</p>
 
-A hosted OAuth remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io) connector for Cultured Code's **Things 3**, built to run on Cloudflare Workers.
+<h1 align="center">Things 3 MCP Connector</h1>
 
-> **Retired:** This project is no longer maintained. The hosted instance at things3mcp.org was shut down in November 2026. The code stays available under the MIT License for anyone who wants to deploy their own copy.
+> **Archived.** This project is no longer maintained. The hosted instance at things3mcp.org was shut down in November 2026. The code stays available under the MIT License for anyone who wants to deploy their own copy.
 
-This connector talks directly to Things Cloud using its native wire format (`Task6`, `Area3`, `Tag4`, `ChecklistItem3`, schema 301) to read tasks and commit changes atomically via Things Cloud sync.
+<p align="center">
+  <strong>Let an AI assistant read and change your Things 3 to-dos</strong>
+</p>
+
+<p align="center">
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-f5a542?style=flat-square" alt="License">
+  </a>
+  <a href="https://www.buymeacoffee.com/oliverames">
+    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-support-f5a542?style=flat-square&logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee">
+  </a>
+</p>
 
 ---
 
-## Features
+Things 3 MCP Connector is an OAuth remote [Model Context Protocol (MCP)](https://modelcontextprotocol.io) connector for Cultured Code's **Things 3**, built to run on Cloudflare Workers. An assistant that supports MCP can use it to add, update and review your to-dos, projects, areas and tags.
 
-- **Full Things JSON Specification**: Complete compatibility with Cultured Code's Things JSON format (`things:///json`).
-  - Batch create projects, sections/headings, to-dos, checklist items, and tags in a single atomic commit.
-  - Honors all standard attributes: `completed`, `canceled`, `completion-date`, `creation-date`, `when`, `deadline`, `reminder-time`, `area-id`, `area`, `list-id`, `list`, `heading-id`, `heading`, and `tags`.
-  - Dynamic container resolution: `list-id` and `list` automatically resolve to projects or areas. To-dos assigned to a container default to `"anytime"` scheduling rather than landing in the Inbox.
-  - Update operations: Full support for `"operation": "update"` with `"id"` on to-dos and projects. Applies only specified fields and rejects non-existent IDs with an error without creating unwanted items.
-  - Operation reporting: Clear per-item status (`created` vs `updated`) in results.
-- **Date & Status Handling**:
-  - Sets `creation_date` and `completion_date` via ISO 8601 strings (e.g., `2026-08-31T17:00:00Z` or `2026-08-31`).
-  - Follows Things' rules: completion dates only apply to completed (`ss: 3`) or canceled (`ss: 2`) items (reset to null on open items), and neither creation date nor completion date can be in the future.
-  - Supports all scheduling targets: `inbox`, `today`, `tomorrow`, `evening`, `anytime`, `someday`, or calendar dates `YYYY-MM-DD`.
-- **Bulk Operations**:
-  - `things_batch_update_todos`: Batch complete, cancel, trash, reschedule, or set dates (`completion_date`, `creation_date`, `deadline`) across multiple to-dos simultaneously.
-  - `things_import_json`: Atomic multi-entity import and update in a single sync transaction.
-- **Incremental Cached Sync**: Fast in-memory state with 15-second cache TTL, 429 rate limit backoff, and automatic pagination handling.
-- **Security & OAuth**: Cloudflare Workers OAuth 2.0 provider integration. Things credentials are stored once, inside the grant, encrypted with AES-256-GCM under a key derived from the `DATA_ENCRYPTION_KEY` secret with HKDF-SHA-256 (see Behavior Notes).
+This connector talks directly to Things Cloud using its native wire format (`Task6`, `Area3`, `Tag4`, `ChecklistItem3`, schema 301) to read tasks and commit changes atomically via Things Cloud sync.
+
+It's an independent, unofficial project that Cultured Code doesn't endorse or support.
+
+## Deploy your own copy
+
+You'll need a Cloudflare account and a Things Cloud account.
+
+1. Run `npm install`.
+2. In `wrangler.jsonc`, replace `account_id`, the custom domain route, the `OAUTH_KV` namespace ID and the `CONNECTOR_BASE_URL`, `USER_TIMEZONE` and `MCP_ALLOWED_ORIGINS` variables with your own.
+3. Set the encryption secret with `npx wrangler secret put DATA_ENCRYPTION_KEY`.
+4. Run `npm run deploy`.
+
+The login pages and brand assets in `src/pages.js` and `src/brand-assets.js` still name things3mcp.org, so change those too.
+
+## What it can do
+
+It accepts Cultured Code's Things JSON format (`things:///json`), so it can batch create projects, sections and headings, to-dos, checklist items and tags in a single atomic commit. It honors the standard attributes: `completed`, `canceled`, `completion-date`, `creation-date`, `when`, `deadline`, `reminder-time`, `area-id`, `area`, `list-id`, `list`, `heading-id`, `heading` and `tags`. `list-id` and `list` resolve to projects or areas, and to-dos assigned to one default to `"anytime"` scheduling instead of landing in the Inbox. To-dos and projects can be updated with `"operation": "update"` and an `"id"`, which changes only the fields you give and rejects an ID that doesn't exist. Results say whether each item was `created` or `updated`.
+
+You can set `creation_date` and `completion_date` with ISO 8601 strings (such as `2026-08-31T17:00:00Z` or `2026-08-31`). Completion dates only apply to completed (`ss: 3`) or canceled (`ss: 2`) items and are reset to null on open ones, and neither date can be in the future. Scheduling targets are `inbox`, `today`, `tomorrow`, `evening`, `anytime`, `someday` or a `YYYY-MM-DD` date.
+
+For bulk work, `things_batch_update_todos` completes, cancels, trashes, reschedules or sets dates (`completion_date`, `creation_date`, `deadline`) across several to-dos at once, and `things_import_json` imports and updates several items in one sync transaction.
+
+State is cached in memory for 15 seconds, and the connector backs off on a 429 rate limit and handles pagination. It works as a Cloudflare Workers OAuth 2.0 provider, and your Things credentials are stored once, inside the grant, encrypted with AES-256-GCM under a key derived from the `DATA_ENCRYPTION_KEY` secret with HKDF-SHA-256 (see Behavior Notes).
 
 ---
 
@@ -152,3 +174,20 @@ npm run deploy
 MIT. See [LICENSE](LICENSE).
 
 This is an independent, unofficial project. Things is a trademark of Cultured Code GmbH & Co. KG, which does not endorse or support it.
+
+---
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/oliverames">
+    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-support-f5a542?style=for-the-badge&logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee">
+  </a>
+</p>
+
+<p align="center">
+  <sub>
+    Built by <a href="https://ames.consulting">Oliver Ames</a> in Vermont
+    &bull; <a href="https://github.com/oliverames">GitHub</a>
+    &bull; <a href="https://linkedin.com/in/oliverames">LinkedIn</a>
+    &bull; <a href="https://bsky.app/profile/oliverames.bsky.social">Bluesky</a>
+  </sub>
+</p>
